@@ -345,7 +345,7 @@ wheels = [
 
 [[package]]
 name = "liturgical-calendar-web"
-version = "2.4.7"
+version = "2.6.7"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },
