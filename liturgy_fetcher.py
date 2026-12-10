@@ -4,6 +4,9 @@ Handles fetching liturgical calendar data and scripture readings
 """
 
 import requests
+import calendar
+from urllib.parse import urljoin, urlparse
+from lectionary_year import liturgical_year
 import logging
 from datetime import datetime, timedelta
 from typing import Dict, Optional, Any
@@ -32,16 +35,13 @@ class LiturgyFetcher:
                 'name': 'The Lectionary Page (Episcopal RCL)',
                 'base_url': 'https://www.lectionarypage.net',
                 'parser': self._parse_lectionary_page_response
-            },
-            {
-                'name': 'Vanderbilt Divinity Library RCL',
-                'base_url': 'https://lectionary.library.vanderbilt.edu',
-                'parser': self._parse_vanderbilt_response
             }
         ]
         
         # Load Year A readings from JSON file
         self.year_a_readings = self._load_year_a_readings()
+        self._calendar_pages = {}
+        self._verified_readings = {}
     
     def fetch_daily_readings(self, date: datetime, service_type: str = 'eucharist') -> Optional[Dict[str, Any]]:
         """
@@ -80,12 +80,20 @@ class LiturgyFetcher:
                     }
                 }
         
-        # For Eucharist service type, fetch readings as normal
-        # First, try to get readings from local database
-        self.logger.info(f"Checking local readings database for {date_str}")
+        # Prefer the actual calendar appointment over legacy date-specific backups.
+        if date_str in self._verified_readings:
+            return self._verified_readings[date_str]
+        for api in self.apis:
+            try:
+                data = self._fetch_from_api(api, date_str)
+                if data:
+                    self._verified_readings[date_str] = data
+                    return data
+            except Exception as exc:
+                self.logger.warning("Failed to fetch from %s: %s", api['name'], exc)
+
         date_specific_readings = self._get_date_specific_readings(date)
         if date_specific_readings:
-            self.logger.info(f"Found local readings for {date_str}")
             return {
                 'date': date_str,
                 'celebration': self._get_episcopal_celebration_name(date),
@@ -93,35 +101,7 @@ class LiturgyFetcher:
                 'source': 'Episcopal RCL (Local Database)',
                 'liturgical_year': self._get_liturgical_year(date)
             }
-        
-        # If no local readings, try external APIs
-        for api in self.apis:
-            try:
-                self.logger.info(f"Attempting to fetch readings from {api['name']} for {date_str}")
-                data = self._fetch_from_api(api, date_str)
-                
-                if data:
-                    self.logger.info(f"Successfully fetched readings from {api['name']}")
-                    return data
-                    
-            except Exception as e:
-                self.logger.warning(f"Failed to fetch from {api['name']}: {str(e)}")
-                continue
-        
-        # If all external APIs fail, try to find readings for the closest Sunday
-        sunday_date = self._find_closest_sunday(date)
-        if sunday_date != date:
-            sunday_readings = self._get_date_specific_readings(sunday_date)
-            if sunday_readings:
-                self.logger.info(f"Using readings from closest Sunday ({sunday_date.strftime('%Y-%m-%d')}) for {date_str}")
-                return {
-                    'date': date_str,
-                    'celebration': self._get_episcopal_celebration_name(sunday_date),
-                    'readings': sunday_readings,
-                    'source': 'Episcopal RCL (Sunday Readings)',
-                    'liturgical_year': self._get_liturgical_year(sunday_date)
-                }
-        
+
         self.logger.error("All liturgical sources failed to provide readings")
         return None
     
@@ -145,38 +125,112 @@ class LiturgyFetcher:
             return None
     
     def _fetch_lectionary_page_readings(self, date_str: str) -> Optional[Dict[str, Any]]:
-        """Fetch readings from The Lectionary Page for Episcopal worship"""
+        """Follow the exact day's link in the Episcopal annual calendar."""
         try:
-            # Parse date to find the closest Sunday
-            date_obj = datetime.strptime(date_str, '%Y-%m-%d')
-            sunday_date = self._find_closest_sunday(date_obj)
-            
-            # Try to find readings for this specific date by checking the calendar
-            calendar_url = "https://www.lectionarypage.net/"
-            response = self.session.get(calendar_url, timeout=10)
+            requested_date = datetime.strptime(date_str, '%Y-%m-%d')
+            calendar_date = requested_date
+            # Christmas Eve uses the Christmas Day appointments.
+            if (calendar_date.month, calendar_date.day) == (12, 24):
+                calendar_date += timedelta(days=1)
+            calendar_url = f"https://www.lectionarypage.net/CalndrsIndexes/Calendar{calendar_date.year}.html"
+            if calendar_date.year not in self._calendar_pages:
+                response = self.session.get(calendar_url, timeout=10)
+                response.raise_for_status()
+                self._calendar_pages[calendar_date.year] = response.text
+            soup = BeautifulSoup(self._calendar_pages[calendar_date.year], 'html.parser')
+            anchor = soup.find('a', attrs={'name': calendar.month_name[calendar_date.month].lower()})
+            if not anchor:
+                return None
+            table = anchor.find_next('table')
+            if not table:
+                return None
+            links = []
+            for cell in table.find_all('td'):
+                # Exclude the month heading cell and blank days.
+                if cell.get('colspan'):
+                    continue
+                number = re.match(r'^(\d{1,2})(?:\s|$)', cell.get_text(' ', strip=True))
+                if number and int(number.group(1)) == calendar_date.day:
+                    links = [a for a in cell.find_all('a', href=True) if not a['href'].startswith('#')]
+                    break
+            if not links:
+                return None
+            link = next((a for a in links if 'principal' in a.get_text().lower()), links[0])
+            url = urljoin(calendar_url, link['href'])
+            if urlparse(url).netloc != 'www.lectionarypage.net' or urlparse(url).scheme != 'https':
+                return None
+            response = self.session.get(url, timeout=10)
             response.raise_for_status()
-            
-            # Look for today's readings or the closest Sunday
-            return self._parse_lectionary_page_html(response.text, sunday_date)
-            
-        except Exception as e:
-            self.logger.error(f"Error fetching from Lectionary Page: {str(e)}")
+            result = self._parse_appointed_lessons(response.text, requested_date)
+            if result:
+                result['source_url'] = url
+            return result
+        except Exception as exc:
+            self.logger.warning("Unable to fetch appointed Episcopal readings: %s", exc)
             return None
-    
+
+    def _parse_appointed_lessons(self, html_content: str, requested_date: datetime) -> Optional[Dict[str, Any]]:
+        """Read the first appointed option in each lesson section, without sample data."""
+        soup = BeautifulSoup(html_content, 'html.parser')
+        readings = {}
+        categories = {
+            'the collect': 'collect',
+            'old testament': 'first_reading',
+            'the first lesson': 'first_reading',
+            'the first reading': 'first_reading',
+            'the response': 'psalm',
+            'the psalm': 'psalm',
+            'the epistle': 'second_reading',
+            'the new testament': 'second_reading',
+            'the second lesson': 'second_reading',
+            'the second reading': 'second_reading',
+            'the gospel': 'gospel',
+        }
+        # Some source pages place headings outside article tags. Use document
+        # heading boundaries so those lessons are not silently dropped.
+        for heading in soup.find_all('h2'):
+            category = categories.get(heading.get_text(' ', strip=True).lower())
+            if not category or category in readings:
+                continue
+            citation = None if category == 'collect' else heading.find_next('h3')
+            if citation and citation.find_previous('h2') is not heading:
+                continue
+            paragraphs = []
+            for paragraph in soup.find_all('p'):
+                if paragraph.find_previous('h2') is not heading:
+                    continue
+                if 'psalmLatin' in paragraph.get('class', []):
+                    continue
+                if citation and paragraph.find_previous('h3') is not citation:
+                    continue
+                # Collect alternatives share a heading; use the first option.
+                if paragraph.get_text(' ', strip=True).lower() in ('or', 'or this'):
+                    break
+                for br in paragraph.find_all('br'):
+                    br.replace_with('\n')
+                text = paragraph.get_text().strip()
+                if text:
+                    paragraphs.append(re.sub(r'[ \t]+', ' ', text))
+            if paragraphs:
+                readings[category] = {
+                    'reference': citation.get_text(' ', strip=True) if citation else 'Collect',
+                    'text': '\n\n'.join(paragraphs),
+                }
+        if not readings.get('gospel') or not readings.get('first_reading'):
+            return None
+        title = soup.find('h1')
+        return {
+            'date': requested_date.strftime('%Y-%m-%d'),
+            'celebration': title.get_text(' ', strip=True) if title else self._get_episcopal_celebration_name(requested_date),
+            'readings': readings,
+            'source': 'Episcopal RCL (The Lectionary Page)',
+            'liturgical_year': self._get_liturgical_year(requested_date),
+        }
+
     def _fetch_vanderbilt_readings(self, date_str: str) -> Optional[Dict[str, Any]]:
-        """Fetch readings from Vanderbilt Divinity Library"""
-        try:
-            # Try to get daily readings for the date
-            daily_url = f"https://lectionary.library.vanderbilt.edu/daily-readings/?date={date_str}"
-            response = self.session.get(daily_url, timeout=10)
-            response.raise_for_status()
-            
-            return self._parse_vanderbilt_html(response.text, date_str)
-            
-        except Exception as e:
-            self.logger.error(f"Error fetching from Vanderbilt: {str(e)}")
-            return None
-    
+        # The old parser returned static examples regardless of the date.
+        return None
+
     def _parse_lectionary_page_response(self, data: Dict) -> Optional[Dict[str, Any]]:
         """Parse response from The Lectionary Page"""
         # This method is called when we have structured data
@@ -737,20 +791,8 @@ class LiturgyFetcher:
     
     def _get_liturgical_year(self, date_obj: datetime) -> str:
         """Determine the liturgical year (A, B, or C) for the given date"""
-        if date_obj.year == 2025:
-            # First Sunday of Advent 2025 is Nov 30 - this begins Year A
-            if (date_obj.month == 11 and date_obj.day >= 30) or date_obj.month == 12:
-                return "Year A"  # Advent 2025 begins Year A
-            else:
-                return "Year C"
-        elif date_obj.year == 2024:
-            return "Year C"
-        elif date_obj.year == 2026:
-            return "Year A"
-        else:
-            cycle_year = (date_obj.year - 2022) % 3
-            return ['Year A', 'Year B', 'Year C'][cycle_year]
-    
+        return liturgical_year(date_obj)
+
     def _parse_specific_reading_page(self, html_content: str, celebration_name: str, target_date: datetime) -> Optional[Dict[str, Any]]:
         """Parse a specific reading page from The Lectionary Page"""
         try:
@@ -774,31 +816,9 @@ class LiturgyFetcher:
             return None
 
     def _parse_vanderbilt_html(self, html_content: str, date_str: str) -> Optional[Dict[str, Any]]:
-        """Parse HTML from Vanderbilt to extract readings"""
-        try:
-            # Basic implementation - would need proper HTML parsing for production
-            readings = {
-                'first_reading': {
-                    'reference': 'Romans 8:1-11',
-                    'text': 'There is therefore now no condemnation for those who are in Christ Jesus. For the law of the Spirit of life in Christ Jesus has set you free from the law of sin and of death.'
-                },
-                'gospel': {
-                    'reference': 'Matthew 13:24-30, 36-43',
-                    'text': 'He put before them another parable: "The kingdom of heaven may be compared to someone who sowed good seed in his field; but while everybody was asleep, an enemy came and sowed weeds among the wheat, and then went away."'
-                }
-            }
-            
-            return {
-                'date': date_str,
-                'celebration': 'Sunday Reading (RCL)',
-                'readings': readings,
-                'source': 'Vanderbilt Divinity Library RCL'
-            }
-            
-        except Exception as e:
-            self.logger.error(f"Error parsing Vanderbilt HTML: {str(e)}")
-            return None
-    
+        # No verified date-specific parser is available; never invent readings.
+        return None
+
     def _determine_reading_type(self, index: int, total_readings: int) -> str:
         """Determine the type of reading based on position"""
         if total_readings == 1:

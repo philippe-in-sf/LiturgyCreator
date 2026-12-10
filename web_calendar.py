@@ -24,6 +24,7 @@ import uuid
 import base64
 from liturgy_fetcher import LiturgyFetcher
 from scripture_parser import ScriptureParser
+from lectionary_year import liturgical_year
 
 app = Flask(__name__)
 
@@ -415,20 +416,8 @@ class WebLiturgicalCalendar:
         
     def get_liturgical_year(self, date_obj: datetime) -> str:
         """Determine the liturgical year (A, B, or C)"""
-        if date_obj.year == 2025:
-            # First Sunday of Advent 2025 is Nov 30 - this begins Year A
-            if (date_obj.month == 11 and date_obj.day >= 30) or date_obj.month == 12:
-                return "Year A"
-            else:
-                return "Year C"
-        elif date_obj.year == 2024:
-            return "Year C"
-        elif date_obj.year == 2026:
-            return "Year A"
-        else:
-            cycle_year = (date_obj.year - 2022) % 3
-            return ['Year A', 'Year B', 'Year C'][cycle_year]
-            
+        return liturgical_year(date_obj)
+
     def calculate_easter(self, year: int) -> date:
         """Calculate Easter Sunday for a given year using Computus algorithm (Western/Gregorian)"""
         # Anonymous Gregorian algorithm
@@ -875,7 +864,7 @@ def get_readings(date_str):
             'liturgical_info': liturgical_info,
             'celebration': celebration if celebration else 'Unknown',
             'source': readings_data.get('source', 'Unknown'),
-            'liturgical_year': readings_data.get('liturgical_year', 'Unknown'),
+            'liturgical_year': readings_data.get('liturgical_year') or web_calendar.get_liturgical_year(selected_date),
             'readings': parsed_readings
         })
         

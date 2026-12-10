@@ -28,12 +28,17 @@ Apache virtual host. Keep the existing Replit deployment available for rollback.
    the merged commit, preserving the state links and existing session secret.
 4. Issue a certificate for `trinity-connector.org` before switching visitors.
    DNS-01 validation through Namecheap can do this without moving the A record.
-   Arrange automatic renewal or explicitly document manual renewal.
+   After the domain points at Apache, use `certbot reconfigure` to switch the
+   certificate to webroot validation at `/var/www/trinity-connector`. Verify a
+   dry-run renewal and install a deploy hook that reloads Apache. The initial
+   DNS-validated certificate alone does not provide automatic renewal.
 5. Install the provided Apache configuration, run `apache2ctl configtest`, then
    reload Apache. Validate HTTPS using `curl --resolve` against the server IP.
 6. In Namecheap Advanced DNS, change the apex (`@`) A record from
    `34.111.179.208` to `162.0.213.176`. Preserve MX/TXT records. Inspect `www`,
    CNAMEs and AAAA records before deciding whether any also need changing.
+   Point `www` at the server and redirect it to the apex through Apache. Replace
+   the existing wildcard redirect to Replit with a redirect to the apex.
 7. Verify DNS, HTTPS, calendar, readings, wizard, graphics ZIP, service saves,
    branding and PDF processing on the custom domain. Recheck other hosted apps.
 8. Keep Replit running until cached DNS has expired and the new host is stable.
