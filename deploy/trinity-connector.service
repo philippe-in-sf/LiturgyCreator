@@ -1,0 +1,26 @@
+[Unit]
+Description=Trinity Connector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=trinity-connector
+Group=trinity-connector
+WorkingDirectory=/opt/trinity-connector/current
+EnvironmentFile=/etc/trinity-connector.env
+# One worker serializes the application's existing JSON file writes.
+ExecStart=/opt/trinity-connector/current/.venv/bin/gunicorn --bind 127.0.0.1:8082 --workers 1 --timeout 120 --access-logfile - --error-logfile - wsgi:application
+Restart=on-failure
+RestartSec=5
+StateDirectory=trinity-connector
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/trinity-connector
+
+[Install]
+WantedBy=multi-user.target

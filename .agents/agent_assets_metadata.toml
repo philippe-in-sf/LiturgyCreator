@@ -1,0 +1,24 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "Sr36eJKb72sFYxqfnQ_l0"
+uri = "file://attached_assets/generated_audio/liturgy-overview-music.mp3"
+type = "audio"
+title = "generated_music"
+description = "Generated music: Original instrumental underscore for a 16-second elegant church livestream software overview: warm soft piano notes, subtle sustained strings and light modern electronic pulse, calm …"
+logical_id = "04e1c766-4e00-40c4-be10-28e6051853e1"
+
+[[outputs]]
+id = "l0B57zKRz8PIDoT8Hv6Zv"
+uri = "file://attached_assets/generated_videos/liturgy-creator-overview.mp4"
+type = "video"
+title = "Liturgy Creator — animated overview"
+description = "16-second 16:9 animated project overview, 720p MP4 with feature captions and instrumental music."
+logical_id = "db8993e7-2c4a-45e4-a904-0c64ee1f2ac5"
+content_hash = "sha256:390a44b1f837429ed73c5e2efff18dfe23afe20054c3bf435c1ce489b2d795db"
+size = 2634534
+mtime_ms = 1790508155914
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:bae3cbd5-adb4-4250-bbb0-b9bebb578d55/db8993e7-2c4a-45e4-a904-0c64ee1f2ac5/a6eb598e-98bf-4d8a-b391-bb9ddc5206af"
+storage_version_token = "1790508178163663"
+content_type = "video/mp4"
