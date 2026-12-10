@@ -34,6 +34,7 @@ if (panel) {
         return `${formatted}${service.time ? ` at ${service.time}` : ''}${service.title ? ` · ${service.title}` : ''}`;
     }
     function useHymn(hymn) {
+        if (saving) return;
         const field = document.getElementById(targetFields(typeInput.value)[position.value]);
         if (!field) return;
         if (field.value.trim() && field.value.trim() !== hymnText(hymn)
@@ -59,6 +60,7 @@ if (panel) {
             } catch { /* A missing source link does not prevent choosing a hymn. */ }
         }
         const button = node('button', `Use for ${position.value.toLowerCase()}`, 'btn btn-secondary');
+        button.disabled = saving;
         button.type = 'button'; button.addEventListener('click', () => useHymn(hymn));
         article.append(button);
         return article;
@@ -89,6 +91,9 @@ if (panel) {
         loadService.disabled = saving || typeInput.value !== 'eucharist' || !context?.services?.some(item => item.key === service.value);
         for (const element of [connect, refresh, disconnect, service, dateInput, typeInput,
             ...Object.values(targetFields('eucharist')).map(id => document.getElementById(id))]) element.disabled = saving;
+        for (const area of [suggestions, history]) {
+            for (const button of area.querySelectorAll('button')) button.disabled = saving;
+        }
     }
     function renderServices(savedKey) {
         const previous = savedKey || service.value;

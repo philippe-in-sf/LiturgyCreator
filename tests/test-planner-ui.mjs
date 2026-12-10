@@ -10,6 +10,7 @@ class Element {
     set value(value) { this.storedValue = value; }
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this.children = children; this.storedValue = ''; }
+    querySelectorAll(tag) { return this.children.flatMap(child => [...(child.tag === tag ? [child] : []), ...child.querySelectorAll(tag)]); }
     addEventListener(type, callback) { (this.listeners[type] ??= []).push(callback); }
     dispatchEvent(event) { for (const callback of this.listeners[event.type] ?? []) callback(event); }
 }
@@ -80,4 +81,39 @@ test('an unconfirmed save requires refreshed service data before retrying', asyn
     assert.equal(e.serviceDate.disabled, false);
     assert.equal(e.refreshHymnPlanner.hidden, false);
     assert.match(e.hymnPlannerStatus.textContent, /could not be confirmed/);
+});
+
+test('suggestion and history choices cannot replace a hymn during an outstanding save', async () => {
+    const f = await fixture(); const e = f.elements;
+    const context = { ...f.context,
+        suggestions: { Entrance: [...f.context.suggestions.Entrance, { reference: 'H 66', title: 'Second suggestion' }] },
+        history: [{ reference: 'H 321', title: 'Earlier selection', services: [{ date: '2026-12-06' }] }],
+    };
+    f.click('connectHymnPlanner');
+    f.reply({ ...f.sent.at(-1), type: 'trinity-hymns:response', context });
+    const [first, second] = e.hymnSuggestions.querySelectorAll('button');
+    const [previous] = e.hymnUsageHistory.querySelectorAll('button');
+    first.dispatchEvent({ type: 'click' });
+    const selected = e.openingHymn.value;
+    f.click('savePlannerHymns');
+    const save = f.sent.at(-1);
+    assert.equal(second.disabled, true);
+    assert.equal(previous.disabled, true);
+    // Synthetic events also exercise the guard independently of disabled controls.
+    second.dispatchEvent({ type: 'click' });
+    previous.dispatchEvent({ type: 'click' });
+    assert.equal(e.openingHymn.value, selected);
+    // Search/position changes can rebuild cards while the save is outstanding.
+    e.hymnHistorySearch.dispatchEvent({ type: 'input' });
+    assert.equal(e.hymnSuggestions.querySelectorAll('button')[1].disabled, true);
+    assert.equal(e.hymnUsageHistory.querySelectorAll('button')[0].disabled, true);
+    const key = 'eucharist/2026-12-13/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    f.reply({ ...save, type: 'trinity-hymns:saved', savedKey: key, context: { ...context, services: [{ key, revision: 1, hymns: save.changes }] } });
+    assert.equal(e.openingHymn.value, selected);
+    assert.equal(e.savePlannerHymns.disabled, true);
+    const available = e.hymnSuggestions.querySelectorAll('button')[1];
+    assert.equal(available.disabled, false);
+    available.dispatchEvent({ type: 'click' });
+    assert.equal(e.openingHymn.value, 'H 66 — Second suggestion');
+    assert.equal(e.savePlannerHymns.disabled, false);
 });
