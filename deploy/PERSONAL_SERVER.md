@@ -54,3 +54,29 @@ newly saved data before restoring a state backup or moving traffic back.
 
 OBS and ATEM integrations still require network access from the server to the
 church equipment; moving hosts does not establish that connectivity.
+
+## Linked hymn planning
+
+The service wizard can connect to `https://liturgylite.beaudette.me` for its existing
+hymn suggestions and the signed-in user's current usage history. Choose **Connect
+Liturgy Planner**, sign in in the popup, and keep it open. If signing in breaks
+the window connection, choose Connect again. **Refresh hymn history** reloads
+current plans; **Disconnect** clears the loaded context from this page.
+
+Choose a position to use a suggestion or an earlier hymn. For Eucharist services,
+choose the planner service to update or create a new one. **Load this service’s
+hymns** imports its saved selections. **Save hymn changes to Planner** writes only
+changed hymn fields, leaving notes and other selections intact. Multiple services
+on the same date require choosing the target. A revision conflict requires
+refreshing. After an unconfirmed save, refresh and check the service before retrying.
+Usage history records planned selections before the selected date.
+
+The planner owns authentication, storage and conflict checks. No planner credentials
+or complete plans are sent to Trinity Connector. Both windows check the exact
+origin and sender, and Trinity retains hymn context only in page memory. The
+planner bridge trusts the canonical Trinity HTTPS origin; development previews
+must explicitly configure both origins. `PLANNER_ORIGIN` selects the planner
+origin on the Trinity side and defaults to the production planner.
+
+Communion hymns have a separate field and exported graphic from Communion motets.
+ATEM connection/control entry points are hidden from the calendar's Advanced Tools.

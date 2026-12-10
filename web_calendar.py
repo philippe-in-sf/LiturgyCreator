@@ -5681,7 +5681,7 @@ def preview_concert_program():
 @app.route('/wizard')
 def wizard():
     """Service Preparation Wizard - step-by-step graphics generation"""
-    return render_template('wizard.html')
+    return render_template('wizard.html', planner_origin=os.environ.get('PLANNER_ORIGIN', 'https://liturgylite.beaudette.me').rstrip('/'))
 
 @app.route('/api/wizard_export', methods=['POST'])
 def wizard_export():
@@ -5790,6 +5790,8 @@ def wizard_export():
                 service_lower_thirds.append(('Offertory Hymn', service_details['offertoryHymn']))
             if service_details.get('communionMotet'):
                 service_lower_thirds.append(('Communion Motet', service_details['communionMotet']))
+            if service_details.get('communionHymn'):
+                service_lower_thirds.append(('Communion Hymn', service_details['communionHymn']))
             if service_details.get('closingHymn'):
                 service_lower_thirds.append(('Closing Hymn', service_details['closingHymn']))
             if service_details.get('postludeTitle'):

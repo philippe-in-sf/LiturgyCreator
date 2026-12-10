@@ -598,6 +598,13 @@
                 grid-template-columns: 1fr;
             }
         }
+        .hymn-choice { padding: 14px; margin: 10px 0; border: 1px solid var(--border-color, #d8dce3); border-radius: 8px; }
+        .hymn-choice p { margin: 8px 0; line-height: 1.5; }
+        .hymn-choice a { display: inline-block; margin-right: 12px; }
+        .hymn-choice details { margin-top: 10px; }
+        .hymn-last-planned, #hymnPlannerStatus { color: var(--text-secondary, #526070); }
+        .hymn-connection-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+        #hymnPlannerPanel[hidden], #hymnPlannerPanel button[hidden] { display: none; }
     </style>
 </head>
 <body>
@@ -672,6 +679,30 @@
                 <h2 class="step-title">Service Details</h2>
                 <p class="step-description">Enter the details for your <span id="serviceTypeLabel">service</span>.</p>
                 
+                <section class="form-section" id="hymnPlannerPanel" data-planner-origin="{{ planner_origin }}" aria-labelledby="hymnPlannerHeading">
+                    <h3 id="hymnPlannerHeading">Hymn suggestions &amp; history</h3>
+                    <p>Use suggestions and check when hymns were last planned. Connect with your Liturgy Planner account.</p>
+                    <div class="hymn-connection-actions">
+                        <button type="button" class="btn btn-secondary" id="connectHymnPlanner">Connect Liturgy Planner</button>
+                        <button type="button" class="btn btn-secondary" id="refreshHymnPlanner" hidden>Refresh hymn history</button>
+                        <button type="button" class="btn btn-secondary" id="disconnectHymnPlanner" hidden>Disconnect</button>
+                    </div>
+                    <p id="hymnPlannerStatus" role="status" aria-live="polite">Connect to load suggestions and your current planning history.</p>
+                    <div class="form-group"><label for="hymnPlannerService">Planner service</label><select id="hymnPlannerService"></select></div>
+                    <div class="hymn-connection-actions">
+                        <button type="button" class="btn btn-secondary" id="loadPlannerHymns" disabled>Load this service’s hymns</button>
+                        <button type="button" class="btn btn-secondary" id="savePlannerHymns" disabled>Save hymn changes to Planner</button>
+                    </div>
+                    <p>Only changed hymn fields are saved. Choose the Eucharist service to update, or create a new one.</p>
+                    <div class="form-group"><label for="hymnPlannerPosition">Choose a hymn for</label><select id="hymnPlannerPosition"></select></div>
+                    <h4>Suggested hymns</h4><div id="hymnSuggestions"></div>
+                    <details><summary>Search your hymn usage history</summary>
+                        <div class="form-group"><label for="hymnHistorySearch">Hymn title or number</label><input type="search" id="hymnHistorySearch" autocomplete="off"></div>
+                        <p>History records planned selections, looking back from the service date.</p>
+                        <div id="hymnUsageHistory"></div>
+                    </details>
+                </section>
+
                 <div id="eucharistFields">
                     <div class="form-section">
                         <h3>🎵 Music</h3>
@@ -690,6 +721,10 @@
                         <div class="form-group">
                             <label for="offertoryHymn">Offertory Hymn</label>
                             <input type="text" id="offertoryHymn" placeholder="e.g., Hymn 380 - From all that dwell">
+                        </div>
+                        <div class="form-group">
+                            <label for="communionHymn">Communion Hymn</label>
+                            <input type="text" id="communionHymn" placeholder="e.g., H 321 — My God, thy table now is spread">
                         </div>
                         <div class="form-group">
                             <label for="communionMotet">Communion Motet</label>
@@ -1092,6 +1127,7 @@
                     sequenceHymn: document.getElementById('sequenceHymn').value,
                     offertoryHymn: document.getElementById('offertoryHymn').value,
                     communionMotet: document.getElementById('communionMotet').value,
+                    communionHymn: document.getElementById('communionHymn').value,
                     closingHymn: document.getElementById('closingHymn').value,
                     postludeTitle: document.getElementById('postludeTitle').value,
                     presiderName: document.getElementById('presiderName').value,
@@ -1625,5 +1661,6 @@
         
         document.addEventListener('DOMContentLoaded', init);
     </script>
+    <script type="module" src="{{ url_for('static', filename='planner-hymns.mjs') }}"></script>
 </body>
 </html>
