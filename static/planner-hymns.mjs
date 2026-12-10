@@ -1,215 +1,204 @@
-import { trustedPlannerMessage, hymnText, currentResponse, targetFields, parseHymnText } from './planner-protocol.mjs';
+import { trustedPlannerMessage, hymnText, currentResponse, targetFields } from './planner-protocol.mjs';
+import { renderHymnEditor } from './hymn-editor.mjs';
 
 const panel = document.querySelector('#hymnPlannerPanel');
 if (panel) {
+    const find = id => document.getElementById(id);
     const plannerOrigin = panel.dataset.plannerOrigin;
-    const dateInput = document.querySelector('#serviceDate');
-    const typeInput = document.querySelector('#serviceType');
-    const status = document.querySelector('#hymnPlannerStatus');
-    const connect = document.querySelector('#connectHymnPlanner');
-    const refresh = document.querySelector('#refreshHymnPlanner');
-    const disconnect = document.querySelector('#disconnectHymnPlanner');
-    const service = document.querySelector('#hymnPlannerService');
-    const loadService = document.querySelector('#loadPlannerHymns');
-    const saveService = document.querySelector('#savePlannerHymns');
-    const position = document.querySelector('#hymnPlannerPosition');
-    const search = document.querySelector('#hymnHistorySearch');
-    const suggestions = document.querySelector('#hymnSuggestions');
-    const history = document.querySelector('#hymnUsageHistory');
-    let popup = null;
-    let context = null;
-    let requestId = '';
-    let timer;
-    let saving = false;
-    const changed = new Set();
-
-    function node(tag, text, className) {
+    const dateInput = find('serviceDate'), typeInput = find('serviceType');
+    const status = find('hymnPlannerStatus'), service = find('hymnPlannerService');
+    const connect = find('connectHymnPlanner'), refresh = find('refreshHymnPlanner'), disconnect = find('disconnectHymnPlanner');
+    const load = find('loadPlannerHymns'), save = find('savePlannerHymns'), add = find('addPlannerHymn');
+    const rows = find('plannerHymnRows'), search = find('hymnHistorySearch'), history = find('hymnUsageHistory');
+    const drafts = new Map();
+    let popup = null, context = null, requestId = '', timer, autoTimer, saving = false, needsReview = false, activeService = '', savedVersion = 0;
+    const clone = hymns => hymns.map(({ position, title = '', reference = '' }) => ({ position, title, reference }));
+    const emptyRows = () => Object.keys(targetFields(typeInput.value)).map(position => ({ position, title: '', reference: '' }));
+    const key = () => `${dateInput.value}/${typeInput.value}`;
+    function draft() {
+        if (!drafts.has(key())) drafts.set(key(), { hymns: emptyRows(), dirty: false, version: 0 });
+        return drafts.get(key());
+    }
+    function node(tag, text) {
         const element = document.createElement(tag);
         if (text !== undefined) element.textContent = text;
-        if (className) element.className = className;
         return element;
     }
-    function dateLabel(service) {
-        const formatted = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${service.date}T00:00:00Z`));
-        return `${formatted}${service.time ? ` at ${service.time}` : ''}${service.title ? ` · ${service.title}` : ''}`;
+    const normalized = value => (value || '').toLowerCase().normalize('NFKC').replace(/['’]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    function dateLabel(item) {
+        return [item.title, new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${item.date}T00:00:00Z`)), item.time].filter(Boolean).join(' · ');
     }
-    function useHymn(hymn) {
-        if (saving) return;
-        const field = document.getElementById(targetFields(typeInput.value)[position.value]);
-        if (!field) return;
-        if (field.value.trim() && field.value.trim() !== hymnText(hymn)
-            && !window.confirm(`Replace the current ${position.value.toLowerCase()} hymn?`)) return;
-        field.value = hymnText(hymn);
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-        field.dispatchEvent(new Event('change', { bubbles: true }));
-        status.textContent = `Added ${hymnText(hymn)} to ${position.value.toLowerCase()}.`;
+    function positionFor(label) {
+        const value = label.toLowerCase().trim().replace(/\s+#?\d+$/, '').replace(/\s+hymn$/, '');
+        const positions = Object.keys(context?.suggestions ?? {});
+        const exact = positions.find(position => position.toLowerCase() === value);
+        if (exact) return exact;
+        const aliases = { Entrance: ['entrance', 'opening', 'processional'], Sequence: ['sequence', 'gradual', 'gospel'],
+            Offertory: ['offertory', 'offering'], Communion: ['communion', 'at communion', 'distribution'], Closing: ['closing', 'recessional', 'sending'] };
+        const canonical = Object.keys(aliases).find(position => aliases[position].includes(value));
+        if (canonical === 'Communion' && positions.includes('Communion (if administered)')) return 'Communion (if administered)';
+        return canonical;
     }
-    function card(hymn, lastPlanned) {
-        const article = node('article', undefined, 'hymn-choice');
-        article.append(node('strong', hymnText(hymn)));
-        if (hymn.why) article.append(node('p', hymn.why));
-        article.append(node('p', lastPlanned ? `Last planned: ${dateLabel(lastPlanned)}` : 'No earlier use in your saved planner history.', 'hymn-last-planned'));
-        if (hymn.source) {
-            try {
-                const url = new URL(hymn.source);
-                if (url.protocol === 'https:' && url.hostname === 'hymnary.org') {
-                    const link = node('a', 'View hymn source');
-                    link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
-                    article.append(link);
-                }
-            } catch { /* A missing source link does not prevent choosing a hymn. */ }
+    function usageText(hymn) {
+        if (!context) return 'Connect Liturgy Planner to see earlier choices';
+        const number = /^(?:(?:h|(?:the\s+)?hymnal\s+1982)\s*)?#?\s*(\d{1,3})$/i.exec(hymn.reference?.trim())?.[1];
+        const earlier = context.history.find(entry => (hymn.reference?.trim() && normalized(entry.reference) === normalized(hymn.reference))
+            || (hymn.title?.trim() && normalized(entry.title) === normalized(hymn.title)));
+        const previous = (number && context.usageByNumber?.[Number(number)]) || earlier?.services[0];
+        return previous ? `Last chosen for ${dateLabel(previous)}` : 'No earlier choice recorded';
+    }
+    function sync() {
+        find('wizardHymns').value = JSON.stringify(draft().hymns);
+        for (const [position, id] of Object.entries(targetFields(typeInput.value))) {
+            const hymn = draft().hymns.find(item => positionFor(item.position) === position
+                || (position === 'Communion' && positionFor(item.position) === 'Communion (if administered)'));
+            find(id).value = hymn ? hymnText(hymn) : '';
         }
-        const button = node('button', `Use for ${position.value.toLowerCase()}`, 'btn btn-secondary');
-        button.disabled = saving;
-        button.type = 'button'; button.addEventListener('click', () => useHymn(hymn));
-        article.append(button);
-        return article;
     }
-    function render() {
-        suggestions.replaceChildren(); history.replaceChildren();
-        if (!context || context.date !== dateInput.value) return;
-        const entries = typeInput.value === 'eucharist' ? context.suggestions?.[position.value] ?? [] : [];
-        if (!entries.length) suggestions.append(node('p', typeInput.value === 'eucharist'
-            ? 'No curated suggestions for this date and position. You can still choose from your history.'
-            : 'Curated suggestions are for Eucharist services. Your hymn history is available below.'));
-        for (const hymn of entries) suggestions.append(card(hymn, hymn.lastPlanned));
-        const query = search.value.trim().toLocaleLowerCase();
-        const matches = context.history.filter(hymn => hymnText(hymn).toLocaleLowerCase().includes(query));
-        if (!matches.length) history.append(node('p', query ? 'No matching hymns in your earlier plans.' : 'No earlier hymn selections in your saved plans.'));
-        for (const hymn of matches.slice(0, 40)) {
-            const article = card(hymn, hymn.services[0]);
+    function renderRows() {
+        renderHymnEditor({ target: rows, items: draft().hymns,
+            appointment: context?.appointment ?? { name: dateInput.value || 'this service', year: '—' },
+            positions: Object.keys(context?.suggestions ?? targetFields(typeInput.value)), positionFor,
+            suggestionsFor: position => ['eucharist', 'special'].includes(typeInput.value) ? context?.suggestions?.[position] ?? [] : [],
+            usageText, onChange: edited, addButton: add, isDisabled: () => saving, isInputDisabled: () => false });
+        sync();
+    }
+    function renderHistory() {
+        history.replaceChildren();
+        if (!context) return;
+        const query = search.value.toLowerCase().replace(/['’]/g, '').replace(/\s/g, '');
+        const entries = (context.allHistory ?? context.history).filter(item => [item.title, item.reference].join(' ').toLowerCase().replace(/['’]/g, '').replace(/\s/g, '').includes(query));
+        if (!entries.length) history.append(node('p', query ? 'No matching hymns.' : 'No hymns chosen yet.'));
+        for (const entry of entries) {
             const details = node('details');
-            details.append(node('summary', `${hymn.services.length} earlier planned service${hymn.services.length === 1 ? '' : 's'}`));
-            const dates = node('ul');
-            for (const service of hymn.services) dates.append(node('li', dateLabel(service)));
-            details.append(dates); article.append(details); history.append(article);
+            const summary = node('summary', [entry.title, entry.reference].filter(Boolean).join(' · '));
+            const usage = node('span', `Last chosen for ${dateLabel(entry.services[0])}`); usage.className = 'hymn-usage'; summary.append(usage);
+            const list = node('ul');
+            for (const item of entry.services) list.append(node('li', dateLabel(item)));
+            details.append(summary, list); history.append(details);
         }
-        if (matches.length > 40) history.append(node('p', 'Showing 40 hymns. Search to narrow the list.'));
     }
-    function updateSave() {
-        saveService.disabled = saving || !context || !service.value || typeInput.value !== 'eucharist' || !changed.size;
-        loadService.disabled = saving || typeInput.value !== 'eucharist' || !context?.services?.some(item => item.key === service.value);
-        for (const element of [connect, refresh, disconnect, service, dateInput, typeInput,
-            ...Object.values(targetFields('eucharist')).map(id => document.getElementById(id))]) element.disabled = saving;
-        for (const area of [suggestions, history]) {
-            for (const button of area.querySelectorAll('button')) button.disabled = saving;
-        }
+    function canSave() {
+        return !saving && Boolean(context?.capabilities?.hymnEditor === 1 && service.value && draft().dirty
+            && ['eucharist', 'special'].includes(typeInput.value));
+    }
+    function updateControls() {
+        save.disabled = !canSave();
+        load.disabled = saving || !['eucharist', 'special'].includes(typeInput.value) || !context?.services?.some(item => item.key === service.value);
+        for (const element of [connect, refresh, disconnect, service, dateInput, typeInput, add]) element.disabled = saving;
+        service.disabled = saving || !['eucharist', 'special'].includes(typeInput.value);
+        for (const element of rows.querySelectorAll('input, select, button')) element.disabled = saving && !element.matches('input');
+        save.textContent = service.value === 'new' ? 'Save new planner service' : 'Save hymn changes to Planner';
+    }
+    function edited() {
+        draft().dirty = true; draft().version += 1; sync(); updateControls();
+        clearTimeout(autoTimer);
+        status.textContent = saving ? 'Saving earlier changes; your latest edits will follow.' : context ? 'Unsaved hymn changes.' : 'Hymn choices stay in this wizard. Connect to save them to Planner.';
+        if (canSave() && service.value !== 'new' && !needsReview) autoTimer = setTimeout(() => saveHymns(false), 800);
+    }
+    function clearContext() {
+        clearTimeout(timer); clearTimeout(autoTimer); requestId = ''; context = null; saving = false;
+        service.replaceChildren(); refresh.hidden = !popup || popup.closed; disconnect.hidden = !popup;
+        renderRows(); renderHistory(); updateControls();
+    }
+    function requestHistory() {
+        if (draft().dirty && activeService && activeService !== 'new') needsReview = true;
+        clearContext();
+        if (!popup || popup.closed) { status.textContent = 'Connect Liturgy Planner to load your current services and hymn history.'; return; }
+        requestId = crypto.randomUUID();
+        status.textContent = 'Loading current planner services and hymn history…';
+        popup.postMessage({ type: 'trinity-hymns:request', version: 1, id: requestId, date: dateInput.value }, plannerOrigin);
+        timer = setTimeout(() => { status.textContent = 'Finish signing in, then choose Connect again if needed.'; }, 15000);
     }
     function renderServices(savedKey) {
-        const previous = savedKey || service.value;
+        const wanted = savedKey || activeService;
+        const services = context.services ?? [];
         service.replaceChildren();
-        const services = context?.services ?? [];
-        if (services.length > 1) {
-            const option = node('option', 'Choose the service to update'); option.value = ''; service.append(option);
+        if (services.length > 1 || (needsReview && wanted === 'new')) {
+            const option = node('option', 'Choose the planner service'); option.value = ''; service.append(option);
         }
         for (const entry of services) {
             const option = node('option', `${entry.time || 'Time not set'} · ${context.appointment?.name || dateInput.value}`);
             option.value = entry.key; service.append(option);
         }
-        if (context?.appointment) {
-            const option = node('option', 'Create a new Eucharist service'); option.value = 'new'; service.append(option);
-        }
-        if (services.some(item => item.key === previous)) service.value = previous;
-        updateSave();
+        if (context.appointment) { const option = node('option', 'Create a new Eucharist service'); option.value = 'new'; service.append(option); }
+        if (services.some(item => item.key === wanted)) service.value = wanted;
+        activeService = service.value;
     }
-    function forget() {
-        clearTimeout(timer); requestId = ''; context = null; saving = false;
-        refresh.hidden = !popup || popup.closed; disconnect.hidden = !popup;
-        service.replaceChildren(); updateSave();
-        render();
+    function loadSelected(confirm = true) {
+        if (saving) return false;
+        if (confirm && draft().dirty && !window.confirm('Replace the current hymn rows with this planner service’s selections?')) return false;
+        const selected = context?.services.find(item => item.key === service.value);
+        draft().hymns = selected ? clone(selected.hymns) : Object.keys(context?.suggestions ?? targetFields(typeInput.value)).map(position => ({ position, title: '', reference: '' }));
+        draft().dirty = false; needsReview = false; activeService = service.value;
+        clearTimeout(autoTimer); renderRows(); updateControls();
+        status.textContent = selected ? 'Loaded this service’s hymns. Changes save automatically.' : 'New service draft. Choose Save new planner service when ready.';
+        return true;
     }
-    function requestHistory() {
-        forget();
-        if (!popup || popup.closed) {
-            status.textContent = 'Connect Liturgy Planner to load your current hymn history.';
-            return;
-        }
-        if (!dateInput.value) { status.textContent = 'Choose a service date first.'; return; }
-        requestId = crypto.randomUUID();
-        status.textContent = 'Loading your current hymn suggestions and history…';
-        popup.postMessage({ type: 'trinity-hymns:request', version: 1, id: requestId, date: dateInput.value }, plannerOrigin);
-        timer = setTimeout(() => { status.textContent = 'Finish signing in to the planner, then choose Connect Liturgy Planner again if needed.'; }, 15000);
-    }
-    function updateFields() {
-        const previous = position.value;
-        position.replaceChildren();
-        const fields = targetFields(typeInput.value);
-        panel.hidden = !Object.keys(fields).length;
-        for (const label of Object.keys(fields)) {
-            const option = node('option', label === 'Entrance' ? 'Opening / entrance hymn' : `${label} hymn`);
-            option.value = label; position.append(option);
-        }
-        if (Object.hasOwn(fields, previous)) position.value = previous;
-        render();
-        updateSave();
+    function saveHymns(manual) {
+        clearTimeout(autoTimer);
+        if (!canSave() || !popup || popup.closed) { status.textContent = 'Reconnect to Planner before saving.'; return; }
+        if (needsReview && (!manual || !window.confirm('Replace this saved service’s hymn rows with your current choices? Other service details will be kept.'))) return;
+        const selected = context.services.find(item => item.key === service.value);
+        savedVersion = draft().version; saving = true; requestId = crypto.randomUUID(); updateControls();
+        status.textContent = 'Saving hymn selections…';
+        popup.postMessage({ type: 'trinity-hymns:replace', version: 1, id: requestId, date: dateInput.value,
+            serviceKey: service.value, revision: selected?.revision ?? 0, hymns: clone(draft().hymns) }, plannerOrigin);
+        clearTimeout(timer);
+        timer = setTimeout(() => { needsReview = true; clearContext(); status.textContent = 'Save could not be confirmed. Refresh and check the service before saving again. Your hymn rows are kept here.'; }, 15000);
     }
     connect.addEventListener('click', () => {
         if (!dateInput.value) { status.textContent = 'Choose a service date first.'; return; }
-        forget();
         popup = window.open(`${plannerOrigin}/connector`, 'trinity-hymn-planner', 'popup,width=620,height=620');
         if (!popup) { status.textContent = 'Allow the planner window to open, then try Connect again.'; return; }
-        status.textContent = 'Sign in to Liturgy Planner in the window that opened.';
-        // An existing connected window may not reload, so send a request as well.
         requestHistory();
     });
-    refresh.addEventListener('click', requestHistory);
-    disconnect.addEventListener('click', () => {
-        forget(); popup = null; changed.clear(); updateSave();
-        status.textContent = 'Disconnected. Your hymn history has been cleared from this page.';
+    refresh.addEventListener('click', () => { if (draft().dirty) needsReview = true; requestHistory(); });
+    disconnect.addEventListener('click', () => { popup = null; clearContext(); status.textContent = 'Disconnected. Your selected hymns remain in the wizard; planner history has been cleared.'; });
+    add.addEventListener('click', () => {
+        if (saving) return;
+        if (draft().hymns.length >= 100) return;
+        draft().hymns.push({ position: '', title: '', reference: '' }); renderRows(); edited();
+        rows.lastElementChild?.querySelector('input')?.focus();
     });
-    position.addEventListener('change', render);
-    service.addEventListener('change', updateSave);
-    for (const [label, id] of Object.entries(targetFields('eucharist'))) {
-        document.getElementById(id).addEventListener('input', () => { changed.add(label); updateSave(); });
-    }
-    loadService.addEventListener('click', () => {
-        const selected = context?.services?.find(item => item.key === service.value);
-        if (!selected) return;
-        const fields = targetFields(typeInput.value);
-        if (Object.values(fields).some(id => document.getElementById(id).value.trim())
-            && !window.confirm('Replace the current hymn fields with this planner service’s selections?')) return;
-        const aliases = { Entrance: /^(entrance|opening|processional)/i, Sequence: /^(sequence|gradual|gospel)/i,
-            Offertory: /^(offertory|offering)/i, Communion: /^(communion|at communion|distribution)/i, Closing: /^(closing|recessional|sending)/i };
-        for (const [label, id] of Object.entries(fields)) {
-            const hymn = selected.hymns.find(item => aliases[label].test(item.position));
-            document.getElementById(id).value = hymn ? hymnText(hymn) : '';
-        }
-        changed.clear(); updateSave();
-        status.textContent = 'Loaded this service’s saved hymn selections.';
+    load.addEventListener('click', () => loadSelected());
+    save.addEventListener('click', () => saveHymns(true));
+    service.addEventListener('change', () => { const old = activeService; if (!loadSelected()) service.value = old; });
+    search.addEventListener('input', renderHistory);
+    dateInput.addEventListener('change', () => { activeService = ''; needsReview = false; if (popup) requestHistory(); else clearContext(); });
+    typeInput.addEventListener('change', () => {
+        panel.hidden = !Object.keys(targetFields(typeInput.value)).length;
+        clearTimeout(autoTimer);
+        if (context && ['eucharist', 'special'].includes(typeInput.value) && !draft().dirty) loadSelected(false);
+        else { renderRows(); updateControls(); }
     });
-    saveService.addEventListener('click', () => {
-        if (saveService.disabled || !popup || popup.closed) { status.textContent = 'Reconnect to the planner before saving.'; return; }
-        const selected = context.services?.find(item => item.key === service.value);
-        if (!selected && service.value !== 'new') return;
-        const fields = targetFields('eucharist');
-        const changes = [...changed].map(label => ({ position: label, ...parseHymnText(document.getElementById(fields[label]).value) }));
-        saving = true; updateSave(); requestId = crypto.randomUUID();
-        status.textContent = 'Saving your changed hymn fields to the planner…';
-        popup.postMessage({ type: 'trinity-hymns:save', version: 1, id: requestId, date: dateInput.value,
-            serviceKey: service.value, revision: selected?.revision ?? 0, changes }, plannerOrigin);
-        clearTimeout(timer);
-        timer = setTimeout(() => { forget(); status.textContent = 'The save could not be confirmed. Refresh the planner history and check the service before trying again.'; }, 15000);
-    });
-    search.addEventListener('input', render);
-    dateInput.addEventListener('change', () => { changed.clear(); if (popup) requestHistory(); else forget(); });
-    typeInput.addEventListener('change', updateFields);
     window.addEventListener('message', event => {
         if (!trustedPlannerMessage(event, popup, plannerOrigin)) return;
         const message = event.data;
         if (message.type === 'trinity-hymns:ready') { if (!saving) requestHistory(); return; }
         if (message.id !== requestId || message.date !== dateInput.value) return;
-        clearTimeout(timer);
-        saving = false;
-        if (message.type === 'trinity-hymns:error') { forget(); status.textContent = message.error || 'Could not load hymn history.'; return; }
+        if (message.type === 'trinity-hymns:error') { needsReview = draft().dirty; clearContext(); status.textContent = message.error || 'Could not load Planner. Your hymn rows are kept here.'; return; }
         if (!currentResponse(message, requestId, dateInput.value) || !Array.isArray(message.context?.history)) return;
-        context = message.context;
-        if (message.type === 'trinity-hymns:saved') changed.clear();
+        clearTimeout(timer); saving = false; context = message.context;
+        const saved = message.type === 'trinity-hymns:saved';
+        if (saved) { draft().dirty = draft().version !== savedVersion; needsReview = false; }
         renderServices(message.savedKey);
+        if (!draft().dirty && !saved && ['eucharist', 'special'].includes(typeInput.value)) loadSelected(false);
+        else { if (!saved) renderRows(); updateControls(); }
         refresh.hidden = false; disconnect.hidden = false;
-        status.textContent = message.type === 'trinity-hymns:saved' ? 'Hymn selections saved to Planner.'
-            : `Connected · ${context.appointment?.name ?? dateInput.value}. Refresh after changing a plan.`;
-        render();
+        status.textContent = saved ? draft().dirty ? 'Saving your latest hymn edits…' : 'Saved across devices.' : needsReview ? 'Review the saved service, then load its hymns or save your current rows.'
+            : context.capabilities?.hymnEditor !== 1 ? 'Planner needs the hymn editor update before these rows can be saved.'
+            : !['eucharist', 'special'].includes(typeInput.value) ? 'Connected for hymn history. These service choices stay in the wizard.'
+            : !service.value ? 'Choose a planner service to load its hymns.'
+            : draft().dirty ? 'Your wizard hymn choices are ready to save to the selected service.'
+            : service.value === 'new' ? 'New service draft. Save when ready.' : 'Connected. Hymn changes save automatically.';
+        renderHistory();
+        if (saved && draft().dirty) autoTimer = setTimeout(() => saveHymns(false), 800);
     });
-    updateFields();
-    document.addEventListener('DOMContentLoaded', updateFields, { once: true });
+    panel.hidden = !Object.keys(targetFields(typeInput.value)).length;
+    renderRows(); updateControls();
+    document.addEventListener('DOMContentLoaded', () => {
+        panel.hidden = !Object.keys(targetFields(typeInput.value)).length;
+        renderRows(); updateControls();
+    }, { once: true });
 }

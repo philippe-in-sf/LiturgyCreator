@@ -598,11 +598,61 @@
                 grid-template-columns: 1fr;
             }
         }
-        .hymn-choice { padding: 14px; margin: 10px 0; border: 1px solid var(--border-color, #d8dce3); border-radius: 8px; }
-        .hymn-choice p { margin: 8px 0; line-height: 1.5; }
-        .hymn-choice a { display: inline-block; margin-right: 12px; }
-        .hymn-choice details { margin-top: 10px; }
-        .hymn-last-planned, #hymnPlannerStatus { color: var(--text-secondary, #526070); }
+#hymnPlannerPanel .hymn-entry { border-top: 1px solid var(--border-color, #d8dce3); padding-bottom: 0.6rem; }
+#hymnPlannerPanel .hymn-row {
+  display: grid;
+  grid-template-columns: minmax(5rem, 0.9fr) minmax(0, 1.6fr) minmax(5.5rem, 0.8fr) auto;
+  align-items: end;
+  gap: 0.45rem;
+  padding-block: 0.6rem;
+}
+#hymnPlannerPanel .remove { padding-inline: 0.6rem; font-size: 1.15rem; line-height: 1; min-height: 2.6rem; }
+#hymnPlannerPanel .hymn-suggestions > summary {
+  width: fit-content;
+  padding-block: 0.2rem;
+  color: var(--accent-color, #68417f);
+  font-size: 0.875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+#hymnPlannerPanel .hymn-usage { margin: 0.25rem 0; font-size: 0.875rem; color: var(--text-secondary, #526070); }
+#hymnPlannerPanel .history > summary { font-size: 1.1rem; cursor: pointer; }
+#hymnPlannerPanel .history label { margin: 0.8rem 0; }
+#hymnPlannerPanel .history-list details { padding-block: 0.55rem; border-top: 1px solid var(--border-color, #d8dce3); overflow-wrap: anywhere; }
+#hymnPlannerPanel .history-list summary { font-weight: 650; cursor: pointer; }
+#hymnPlannerPanel .history-list summary .hymn-usage { display: block; font-weight: 400; padding-left: 1.1rem; }
+#hymnPlannerPanel .history-list ul { margin: 0.4rem 0 0; padding-left: 1.4rem; }
+#hymnPlannerPanel .suggestion-content {
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  border-radius: 0.4rem;
+  background: var(--bg-secondary);
+}
+#hymnPlannerPanel .suggestion-content > p:last-child { margin-bottom: 0; }
+#hymnPlannerPanel .suggestion-label { margin: 0.35rem 0 0.45rem; font-size: 0.875rem; color: var(--text-secondary, #526070); }
+#hymnPlannerPanel .suggestion-list { display: grid; gap: 0.45rem; margin: 0; padding: 0; list-style: none; }
+#hymnPlannerPanel .suggestion-list li { padding: 0.65rem; background: var(--card-bg); border: 1px solid var(--border-color, #d8dce3); border-radius: 0.35rem; }
+#hymnPlannerPanel .suggestion-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem 0.7rem; margin-top: 0.25rem; }
+#hymnPlannerPanel .suggestion-actions a, #hymnPlannerPanel .suggestion-rationale a { font-size: 0.875rem; }
+#hymnPlannerPanel .suggestion-actions button { min-height: 2rem; padding: 0.25rem 0.55rem; font-size: 0.875rem; }
+#hymnPlannerPanel .suggestion-rationale { margin-top: 0.5rem; padding-top: 0.6rem; border-top: 1px solid var(--border-color, #d8dce3); }
+#hymnPlannerPanel .suggestion-rationale p { margin: 0 0 0.4rem; line-height: 1.45; }
+#hymnPlannerPanel label { display: block; }
+#hymnPlannerPanel .hymn-row label { font-size: 0.875rem; font-weight: 600; }
+#hymnPlannerPanel .hymn-row input, #hymnPlannerPanel .suggestion-content select {
+  display: block; width: 100%; min-width: 0; margin-top: 6px; padding: 10px;
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+  background: var(--card-bg); color: var(--text-primary); font: inherit; font-weight: 400;
+}
+#hymnPlannerPanel .hymn-row button, #hymnPlannerPanel .suggestion-actions button {
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px;
+  background: var(--card-bg); color: var(--text-primary); font: inherit; cursor: pointer;
+}
+#hymnPlannerPanel button:disabled { opacity: 0.55; cursor: wait; }
+#hymnPlannerPanel .suggestion-actions a, #hymnPlannerPanel .suggestion-rationale a { color: var(--accent-color); }
+#hymnPlannerPanel .section-heading { display:flex; justify-content:space-between; align-items:center; }
+@media (max-width: 700px) { #hymnPlannerPanel .hymn-row { grid-template-columns: 1fr 1fr auto; } #hymnPlannerPanel .hymn-row label:nth-child(2) { grid-row:2; grid-column:1 / -1; } }
+
         .hymn-connection-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
         #hymnPlannerPanel[hidden], #hymnPlannerPanel button[hidden] { display: none; }
     </style>
@@ -693,13 +743,13 @@
                         <button type="button" class="btn btn-secondary" id="loadPlannerHymns" disabled>Load this service’s hymns</button>
                         <button type="button" class="btn btn-secondary" id="savePlannerHymns" disabled>Save hymn changes to Planner</button>
                     </div>
-                    <p>Only changed hymn fields are saved. Choose the Eucharist service to update, or create a new one.</p>
-                    <div class="form-group"><label for="hymnPlannerPosition">Choose a hymn for</label><select id="hymnPlannerPosition"></select></div>
-                    <h4>Suggested hymns</h4><div id="hymnSuggestions"></div>
-                    <details><summary>Search your hymn usage history</summary>
+                    <div class="section-heading"><h4>Hymns</h4><button type="button" class="btn btn-secondary" id="addPlannerHymn">Add hymn</button></div>
+                    <p>Enter a title, a hymnal reference, or both. Changes save to the selected planner service when connected.</p>
+                    <input type="hidden" id="wizardHymns" value="[]">
+                    <div id="plannerHymnRows"></div>
+                    <details class="history"><summary>Hymn history</summary>
                         <div class="form-group"><label for="hymnHistorySearch">Hymn title or number</label><input type="search" id="hymnHistorySearch" autocomplete="off"></div>
-                        <p>History records planned selections, looking back from the service date.</p>
-                        <div id="hymnUsageHistory"></div>
+                        <div id="hymnUsageHistory" class="history-list"></div>
                     </details>
                 </section>
 
@@ -710,30 +760,15 @@
                             <label for="preludeTitle">Prelude Title</label>
                             <input type="text" id="preludeTitle" placeholder="e.g., Prelude in C Major">
                         </div>
-                        <div class="form-group">
-                            <label for="openingHymn">Opening Hymn</label>
-                            <input type="text" id="openingHymn" placeholder="e.g., Hymn 410 - Praise, my soul">
-                        </div>
-                        <div class="form-group">
-                            <label for="sequenceHymn">Sequence Hymn</label>
-                            <input type="text" id="sequenceHymn" placeholder="e.g., Hymn 525 - The Church's one foundation">
-                        </div>
-                        <div class="form-group">
-                            <label for="offertoryHymn">Offertory Hymn</label>
-                            <input type="text" id="offertoryHymn" placeholder="e.g., Hymn 380 - From all that dwell">
-                        </div>
-                        <div class="form-group">
-                            <label for="communionHymn">Communion Hymn</label>
-                            <input type="text" id="communionHymn" placeholder="e.g., H 321 — My God, thy table now is spread">
-                        </div>
+                        <input type="hidden" id="openingHymn">
+                        <input type="hidden" id="sequenceHymn">
+                        <input type="hidden" id="offertoryHymn">
+                        <input type="hidden" id="communionHymn">
                         <div class="form-group">
                             <label for="communionMotet">Communion Motet</label>
                             <input type="text" id="communionMotet" placeholder="e.g., Ave Verum Corpus">
                         </div>
-                        <div class="form-group">
-                            <label for="closingHymn">Closing Hymn</label>
-                            <input type="text" id="closingHymn" placeholder="e.g., Hymn 690 - Guide me, O thou great Jehovah">
-                        </div>
+                        <input type="hidden" id="closingHymn">
                         <div class="form-group">
                             <label for="postludeTitle">Postlude Title</label>
                             <input type="text" id="postludeTitle" placeholder="e.g., Toccata in D Minor">
@@ -766,18 +801,12 @@
                             <label for="evensongPrelude">Prelude</label>
                             <input type="text" id="evensongPrelude" placeholder="Prelude title">
                         </div>
-                        <div class="form-group">
-                            <label for="evensongOpeningHymn">Opening Hymn</label>
-                            <input type="text" id="evensongOpeningHymn" placeholder="Opening hymn">
-                        </div>
+                        <input type="hidden" id="evensongOpeningHymn">
                         <div class="form-group">
                             <label for="evensongAnthem">Anthem</label>
                             <input type="text" id="evensongAnthem" placeholder="Anthem title">
                         </div>
-                        <div class="form-group">
-                            <label for="evensongClosingHymn">Closing Hymn</label>
-                            <input type="text" id="evensongClosingHymn" placeholder="Closing hymn">
-                        </div>
+                        <input type="hidden" id="evensongClosingHymn">
                         <div class="form-group">
                             <label for="evensongPostlude">Postlude</label>
                             <input type="text" id="evensongPostlude" placeholder="Postlude title">
@@ -1123,6 +1152,7 @@
             if (type === 'eucharist' || type === 'special') {
                 details = {
                     preludeTitle: document.getElementById('preludeTitle').value,
+                    hymns: JSON.parse(document.getElementById('wizardHymns').value),
                     openingHymn: document.getElementById('openingHymn').value,
                     sequenceHymn: document.getElementById('sequenceHymn').value,
                     offertoryHymn: document.getElementById('offertoryHymn').value,
@@ -1137,6 +1167,7 @@
             } else if (type === 'evensong') {
                 details = {
                     preludeTitle: document.getElementById('evensongPrelude').value,
+                    hymns: JSON.parse(document.getElementById('wizardHymns').value),
                     openingHymn: document.getElementById('evensongOpeningHymn').value,
                     anthem: document.getElementById('evensongAnthem').value,
                     closingHymn: document.getElementById('evensongClosingHymn').value,
@@ -1596,7 +1627,12 @@
                 items.push(`${readingCount} Reading Lower Thirds`);
             }
             
-            const detailCount = Object.values(wizardData.serviceDetails || {}).filter(v => v).length;
+            const details = wizardData.serviceDetails || {};
+            const hasHymnRows = Array.isArray(details.hymns);
+            const legacyHymnFields = ['openingHymn', 'sequenceHymn', 'offertoryHymn', 'communionHymn', 'closingHymn'];
+            const detailCount = Object.entries(details).filter(([key, value]) => key !== 'hymns'
+                && !(hasHymnRows && legacyHymnFields.includes(key)) && value).length
+                + (hasHymnRows ? details.hymns.filter(hymn => hymn.title.trim() || hymn.reference.trim()).length : 0);
             if (detailCount > 0) {
                 items.push(`${detailCount} Service Detail Lower Thirds`);
             }

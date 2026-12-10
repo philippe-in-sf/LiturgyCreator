@@ -63,13 +63,21 @@ Liturgy Planner**, sign in in the popup, and keep it open. If signing in breaks
 the window connection, choose Connect again. **Refresh hymn history** reloads
 current plans; **Disconnect** clears the loaded context from this page.
 
-Choose a position to use a suggestion or an earlier hymn. For Eucharist services,
-choose the planner service to update or create a new one. **Load this service’s
-hymns** imports its saved selections. **Save hymn changes to Planner** writes only
-changed hymn fields, leaving notes and other selections intact. Multiple services
-on the same date require choosing the target. A revision conflict requires
-refreshing. After an unconfirmed save, refresh and check the service before retrying.
-Usage history records planned selections before the selected date.
+The wizard uses the planner's hymn row editor: position, title and hymnal number,
+Add/remove hymn controls, per-row suggestions, rationale/source links and earlier
+usage dates. Choose a saved service to load its full hymn list. Existing-service
+edits save automatically; new services require **Save new planner service**.
+Added/removed rows and multiple hymns at one position are retained in the planner
+and graphics export. Other planner fields remain untouched. Typing during a save
+is queued without replacing the current rows or losing focus.
+
+A revision conflict or unconfirmed save keeps local choices and requires
+refresh/review before retrying. History browsing includes all saved dates; the
+last-choice message on each row looks back from the selected service date.
+The renderer in `static/hymn-editor.mjs` is an identical copy of the planner's
+`app/hymn-editor.js`; keep both copies in sync. Deploy the companion planner
+bridge before this wizard. The wizard disables saves if the bridge does not
+advertise support for the row editor.
 
 The planner owns authentication, storage and conflict checks. No planner credentials
 or complete plans are sent to Trinity Connector. Both windows check the exact

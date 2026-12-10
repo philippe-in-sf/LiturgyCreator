@@ -5678,6 +5678,30 @@ def preview_concert_program():
             'message': 'Failed to generate concert preview'
         }), 500
 
+def wizard_hymn_items(details):
+    """Keep every planner row, including extra/custom hymns, in wizard graphics."""
+    labels = {'Entrance': 'Opening Hymn', 'Sequence': 'Sequence Hymn',
+              'Offertory': 'Offertory Hymn', 'Communion': 'Communion Hymn', 'Closing': 'Closing Hymn'}
+    if 'hymns' not in details:
+        return [(label, details[field]) for field, label in [
+            ('openingHymn', 'Opening Hymn'), ('sequenceHymn', 'Sequence Hymn'),
+            ('offertoryHymn', 'Offertory Hymn'), ('communionHymn', 'Communion Hymn'),
+            ('closingHymn', 'Closing Hymn')] if details.get(field)]
+    hymns = details['hymns']
+    if not isinstance(hymns, list) or len(hymns) > 100:
+        raise ValueError('Choose at most 100 hymn rows.')
+    items = []
+    for hymn in hymns:
+        if not isinstance(hymn, dict) or any(not isinstance(hymn.get(key), str) or len(hymn[key]) > limit
+                for key, limit in [('position', 60), ('title', 1500), ('reference', 200)]):
+            raise ValueError('Choose valid hymn rows.')
+        text = ' — '.join(hymn[key].strip() for key in ['reference', 'title'] if hymn[key].strip())
+        if text:
+            position = hymn['position'].strip()
+            items.append((labels.get(position, position) or 'Hymn', text))
+    return items
+
+
 @app.route('/wizard')
 def wizard():
     """Service Preparation Wizard - step-by-step graphics generation"""
@@ -5692,6 +5716,10 @@ def wizard_export():
         date_str = data.get('date')
         service_type = data.get('serviceType', 'eucharist')
         service_details = data.get('serviceDetails', {})
+        try:
+            wizard_hymn_items(service_details)
+        except ValueError as error:
+            return jsonify({'error': str(error)}), 400
         readings = data.get('readings', {})
         style = data.get('style', 'classic')
         liturgical_override = data.get('liturgicalOverride', '')
@@ -5782,18 +5810,9 @@ def wizard_export():
             
             if service_details.get('preludeTitle'):
                 service_lower_thirds.append(('Prelude', service_details['preludeTitle']))
-            if service_details.get('openingHymn'):
-                service_lower_thirds.append(('Opening Hymn', service_details['openingHymn']))
-            if service_details.get('sequenceHymn'):
-                service_lower_thirds.append(('Sequence Hymn', service_details['sequenceHymn']))
-            if service_details.get('offertoryHymn'):
-                service_lower_thirds.append(('Offertory Hymn', service_details['offertoryHymn']))
+            service_lower_thirds.extend(wizard_hymn_items(service_details))
             if service_details.get('communionMotet'):
                 service_lower_thirds.append(('Communion Motet', service_details['communionMotet']))
-            if service_details.get('communionHymn'):
-                service_lower_thirds.append(('Communion Hymn', service_details['communionHymn']))
-            if service_details.get('closingHymn'):
-                service_lower_thirds.append(('Closing Hymn', service_details['closingHymn']))
             if service_details.get('postludeTitle'):
                 service_lower_thirds.append(('Postlude', service_details['postludeTitle']))
             if service_details.get('organistName'):
@@ -5803,6 +5822,7 @@ def wizard_export():
             if service_details.get('preacherName'):
                 service_lower_thirds.append(('Preacher', service_details['preacherName']))
             
+            used_service_names = set()
             for label, content in service_lower_thirds:
                 lower_third = create_lower_third(
                     reading_type=label,
@@ -5815,7 +5835,13 @@ def wizard_export():
                 img_buffer = io.BytesIO()
                 lower_third.save(img_buffer, format='PNG')
                 img_buffer.seek(0)
-                safe_label = label.replace(' ', '_')
+                base_label = secure_filename(label.replace(' ', '_'))[:80] or 'Hymn'
+                safe_label = base_label
+                suffix = 2
+                while safe_label in used_service_names:
+                    safe_label = f"{base_label}_{suffix}"
+                    suffix += 1
+                used_service_names.add(safe_label)
                 zip_file.writestr(f"{date_folder_name}/service_details/{safe_label}.png", img_buffer.read())
             
             blank_template = create_blank_lower_third(
@@ -5974,6 +6000,10 @@ def wizard_preview():
         date_str = data.get('date')
         service_type = data.get('serviceType', 'eucharist')
         service_details = data.get('serviceDetails', {})
+        try:
+            wizard_hymn_items(service_details)
+        except ValueError as error:
+            return jsonify({'error': str(error)}), 400
         readings = data.get('readings', {})
         style = data.get('style', 'classic')
         liturgical_override = data.get('liturgicalOverride', '')
@@ -6053,12 +6083,9 @@ def wizard_preview():
         service_items = []
         if service_details.get('preludeTitle'):
             service_items.append(('Prelude', service_details['preludeTitle']))
-        if service_details.get('openingHymn'):
-            service_items.append(('Opening Hymn', service_details['openingHymn']))
-        if service_details.get('closingHymn'):
-            service_items.append(('Closing Hymn', service_details['closingHymn']))
-        
-        for label, content in service_items[:3]:
+        service_items.extend(wizard_hymn_items(service_details))
+
+        for label, content in service_items:
             lower_third = create_lower_third(
                 reading_type=label,
                 reference=content,
