@@ -728,7 +728,7 @@ class WebLiturgicalCalendar:
         
     def get_calendar_data(self, year: int, month: int) -> Dict:
         """Get calendar data for a specific month"""
-        cal_data = calendar.monthcalendar(year, month)
+        cal_data = calendar.Calendar(firstweekday=calendar.SUNDAY).monthdayscalendar(year, month)
         today = date.today()
         
         calendar_info = {
@@ -1854,8 +1854,8 @@ def get_liturgical_season_colors_by_name(season: str) -> Dict[str, tuple]:
     
     return color_schemes.get(season, color_schemes['season_after_pentecost'])
 
-def get_liturgical_season_colors(date_str: Optional[str] = None) -> Dict[str, tuple]:
-    """Get liturgical season colors for lower third graphics"""
+def get_liturgical_season_name(date_str: Optional[str] = None) -> str:
+    """Resolve the default graphics season from the selected service date."""
     if not date_str:
         date_str = datetime.now().strftime('%Y-%m-%d')
     
@@ -1887,8 +1887,11 @@ def get_liturgical_season_colors(date_str: Optional[str] = None) -> Dict[str, tu
     else:
         season = 'season_after_pentecost'
     
-    # Use the helper function to get colors
-    return get_liturgical_season_colors_by_name(season)
+    return season
+
+def get_liturgical_season_colors(date_str: Optional[str] = None) -> Dict[str, tuple]:
+    """Get the graphics palette for a service date."""
+    return get_liturgical_season_colors_by_name(get_liturgical_season_name(date_str))
 
 def get_theme(theme_name: str, date_str: Optional[str] = None, liturgical_season: Optional[str] = None) -> Dict[str, tuple]:
     """Get theme colors for graphics generation
@@ -5704,7 +5707,7 @@ def wizard_export():
         date_folder_name = selected_date.strftime("%Y-%m-%d")
         
         is_funeral = service_type == 'funeral'
-        liturgical_season = liturgical_override if liturgical_override else None
+        liturgical_season = liturgical_override or get_liturgical_season_name(date_str)
         
         zip_buffer = io.BytesIO()
         
@@ -5827,6 +5830,7 @@ def wizard_export():
             if extras.get('includeAnnouncements') and extras.get('announcements'):
                 announcements = extras['announcements']
                 for idx, announcement in enumerate(announcements, 1):
+                    announcement = {**announcement, 'liturgicalSeason': announcement.get('liturgicalSeason') or liturgical_season}
                     ann_img = create_announcement_slide(announcement, branding=branding, style=style)
                     img_buffer = io.BytesIO()
                     ann_img.save(img_buffer, format='PNG')
@@ -5981,7 +5985,7 @@ def wizard_preview():
         selected_date = datetime.fromisoformat(date_str)
         
         is_funeral = service_type == 'funeral'
-        liturgical_season = liturgical_override if liturgical_override else None
+        liturgical_season = liturgical_override or get_liturgical_season_name(date_str)
         
         previews = []
         
