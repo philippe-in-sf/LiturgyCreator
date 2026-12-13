@@ -186,3 +186,29 @@ test('multiple services require an explicit choice before a row can be saved', a
     assert.equal(e.hymnPlannerService.value, ''); assert.equal(e.savePlannerHymns.disabled, true);
     assert.equal([...f.timers.values()].some(timer => timer.delay === 800), false);
 });
+
+test('switching types restores the dirty draft and its specific saved service', async () => {
+    const f = await fixture(); const e = f.elements;
+    const second = 'eucharist/2026-12-13/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    f.context.services.push({ key: second, revision: 5, time: '18:00', hymns: f.context.services[0].hymns });
+    f.connect();
+    e.hymnPlannerService.value = serviceKey;
+    e.hymnPlannerService.dispatchEvent({ type: 'change' });
+    input(field(e.plannerHymnRows.children[0], 'title'), 'Unsaved Eucharist entrance');
+
+    e.serviceType.value = 'special';
+    e.serviceType.dispatchEvent({ type: 'change' });
+    e.hymnPlannerService.value = second;
+    e.hymnPlannerService.dispatchEvent({ type: 'change' });
+    input(field(e.plannerHymnRows.children[0], 'title'), 'Unsaved special service entrance');
+
+    e.serviceType.value = 'eucharist';
+    e.serviceType.dispatchEvent({ type: 'change' });
+    assert.equal(e.hymnPlannerService.value, serviceKey);
+    assert.equal(field(e.plannerHymnRows.children[0], 'title').value, 'Unsaved Eucharist entrance');
+    input(field(e.plannerHymnRows.children[1], 'title'), 'Continue Eucharist edits');
+    f.fire(800);
+    assert.equal(f.sent.at(-1).serviceKey, serviceKey);
+    assert.equal(f.sent.at(-1).revision, 2);
+    assert.equal(f.sent.at(-1).hymns[0].title, 'Unsaved Eucharist entrance');
+});

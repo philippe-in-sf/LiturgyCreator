@@ -11,12 +11,12 @@ if (panel) {
     const load = find('loadPlannerHymns'), save = find('savePlannerHymns'), add = find('addPlannerHymn');
     const rows = find('plannerHymnRows'), search = find('hymnHistorySearch'), history = find('hymnUsageHistory');
     const drafts = new Map();
-    let popup = null, context = null, requestId = '', timer, autoTimer, saving = false, needsReview = false, activeService = '', savedVersion = 0;
+    let popup = null, context = null, requestId = '', timer, autoTimer, saving = false, savedVersion = 0;
     const clone = hymns => hymns.map(({ position, title = '', reference = '' }) => ({ position, title, reference }));
     const emptyRows = () => Object.keys(targetFields(typeInput.value)).map(position => ({ position, title: '', reference: '' }));
     const key = () => `${dateInput.value}/${typeInput.value}`;
     function draft() {
-        if (!drafts.has(key())) drafts.set(key(), { hymns: emptyRows(), dirty: false, version: 0 });
+        if (!drafts.has(key())) drafts.set(key(), { hymns: emptyRows(), dirty: false, version: 0, serviceKey: '', revision: 0, needsReview: false });
         return drafts.get(key());
     }
     function node(tag, text) {
@@ -79,7 +79,8 @@ if (panel) {
         }
     }
     function canSave() {
-        return !saving && Boolean(context?.capabilities?.hymnEditor === 1 && service.value && draft().dirty
+        return !saving && Boolean(context?.capabilities?.hymnEditor === 1 && service.value && service.value === draft().serviceKey && draft().dirty
+            && (service.value === 'new' || context.services?.some(item => item.key === service.value))
             && ['eucharist', 'special'].includes(typeInput.value));
     }
     function updateControls() {
@@ -94,7 +95,7 @@ if (panel) {
         draft().dirty = true; draft().version += 1; sync(); updateControls();
         clearTimeout(autoTimer);
         status.textContent = saving ? 'Saving earlier changes; your latest edits will follow.' : context ? 'Unsaved hymn changes.' : 'Hymn choices stay in this wizard. Connect to save them to Planner.';
-        if (canSave() && service.value !== 'new' && !needsReview) autoTimer = setTimeout(() => saveHymns(false), 800);
+        if (canSave() && service.value !== 'new' && !draft().needsReview) autoTimer = setTimeout(() => saveHymns(false), 800);
     }
     function clearContext() {
         clearTimeout(timer); clearTimeout(autoTimer); requestId = ''; context = null; saving = false;
@@ -102,7 +103,7 @@ if (panel) {
         renderRows(); renderHistory(); updateControls();
     }
     function requestHistory() {
-        if (draft().dirty && activeService && activeService !== 'new') needsReview = true;
+        if (draft().dirty && draft().serviceKey && draft().serviceKey !== 'new') draft().needsReview = true;
         clearContext();
         if (!popup || popup.closed) { status.textContent = 'Connect Liturgy Planner to load your current services and hymn history.'; return; }
         requestId = crypto.randomUUID();
@@ -110,11 +111,12 @@ if (panel) {
         popup.postMessage({ type: 'trinity-hymns:request', version: 1, id: requestId, date: dateInput.value }, plannerOrigin);
         timer = setTimeout(() => { status.textContent = 'Finish signing in, then choose Connect again if needed.'; }, 15000);
     }
-    function renderServices(savedKey) {
-        const wanted = savedKey || activeService;
+    function renderServices() {
+        const { serviceKey: wanted, dirty } = draft();
         const services = context.services ?? [];
         service.replaceChildren();
-        if (services.length > 1 || (needsReview && wanted === 'new')) {
+        const targetMissing = dirty && (!wanted || (wanted !== 'new' && !services.some(item => item.key === wanted)));
+        if (services.length > 1 || targetMissing) {
             const option = node('option', 'Choose the planner service'); option.value = ''; service.append(option);
         }
         for (const entry of services) {
@@ -122,15 +124,17 @@ if (panel) {
             option.value = entry.key; service.append(option);
         }
         if (context.appointment) { const option = node('option', 'Create a new Eucharist service'); option.value = 'new'; service.append(option); }
-        if (services.some(item => item.key === wanted)) service.value = wanted;
-        activeService = service.value;
+        if ((wanted === 'new' && context.appointment) || services.some(item => item.key === wanted)) service.value = wanted;
     }
     function loadSelected(confirm = true) {
         if (saving) return false;
         if (confirm && draft().dirty && !window.confirm('Replace the current hymn rows with this planner service’s selections?')) return false;
         const selected = context?.services.find(item => item.key === service.value);
         draft().hymns = selected ? clone(selected.hymns) : Object.keys(context?.suggestions ?? targetFields(typeInput.value)).map(position => ({ position, title: '', reference: '' }));
-        draft().dirty = false; needsReview = false; activeService = service.value;
+        draft().dirty = false;
+        draft().needsReview = false;
+        draft().serviceKey = service.value;
+        draft().revision = selected?.revision ?? 0;
         clearTimeout(autoTimer); renderRows(); updateControls();
         status.textContent = selected ? 'Loaded this service’s hymns. Changes save automatically.' : 'New service draft. Choose Save new planner service when ready.';
         return true;
@@ -138,14 +142,18 @@ if (panel) {
     function saveHymns(manual) {
         clearTimeout(autoTimer);
         if (!canSave() || !popup || popup.closed) { status.textContent = 'Reconnect to Planner before saving.'; return; }
-        if (needsReview && (!manual || !window.confirm('Replace this saved service’s hymn rows with your current choices? Other service details will be kept.'))) return;
         const selected = context.services.find(item => item.key === service.value);
+        if (selected && selected.revision !== draft().revision) {
+            draft().needsReview = true;
+            status.textContent = 'This service has newer saved hymns. Review the service before saving your draft.';
+        }
+        if (draft().needsReview && (!manual || !window.confirm('Replace this saved service’s hymn rows with your current choices? Other service details will be kept.'))) return;
         savedVersion = draft().version; saving = true; requestId = crypto.randomUUID(); updateControls();
         status.textContent = 'Saving hymn selections…';
         popup.postMessage({ type: 'trinity-hymns:replace', version: 1, id: requestId, date: dateInput.value,
             serviceKey: service.value, revision: selected?.revision ?? 0, hymns: clone(draft().hymns) }, plannerOrigin);
         clearTimeout(timer);
-        timer = setTimeout(() => { needsReview = true; clearContext(); status.textContent = 'Save could not be confirmed. Refresh and check the service before saving again. Your hymn rows are kept here.'; }, 15000);
+        timer = setTimeout(() => { draft().needsReview = true; clearContext(); status.textContent = 'Save could not be confirmed. Refresh and check the service before saving again. Your hymn rows are kept here.'; }, 15000);
     }
     connect.addEventListener('click', () => {
         if (!dateInput.value) { status.textContent = 'Choose a service date first.'; return; }
@@ -153,7 +161,7 @@ if (panel) {
         if (!popup) { status.textContent = 'Allow the planner window to open, then try Connect again.'; return; }
         requestHistory();
     });
-    refresh.addEventListener('click', () => { if (draft().dirty) needsReview = true; requestHistory(); });
+    refresh.addEventListener('click', () => { if (draft().dirty) draft().needsReview = true; requestHistory(); });
     disconnect.addEventListener('click', () => { popup = null; clearContext(); status.textContent = 'Disconnected. Your selected hymns remain in the wizard; planner history has been cleared.'; });
     add.addEventListener('click', () => {
         if (saving) return;
@@ -163,12 +171,13 @@ if (panel) {
     });
     load.addEventListener('click', () => loadSelected());
     save.addEventListener('click', () => saveHymns(true));
-    service.addEventListener('change', () => { const old = activeService; if (!loadSelected()) service.value = old; });
+    service.addEventListener('change', () => { const old = draft().serviceKey; if (!loadSelected()) service.value = old; });
     search.addEventListener('input', renderHistory);
-    dateInput.addEventListener('change', () => { activeService = ''; needsReview = false; if (popup) requestHistory(); else clearContext(); });
+    dateInput.addEventListener('change', () => { if (popup) requestHistory(); else clearContext(); });
     typeInput.addEventListener('change', () => {
         panel.hidden = !Object.keys(targetFields(typeInput.value)).length;
         clearTimeout(autoTimer);
+        if (context) renderServices();
         if (context && ['eucharist', 'special'].includes(typeInput.value) && !draft().dirty) loadSelected(false);
         else { renderRows(); updateControls(); }
     });
@@ -177,16 +186,21 @@ if (panel) {
         const message = event.data;
         if (message.type === 'trinity-hymns:ready') { if (!saving) requestHistory(); return; }
         if (message.id !== requestId || message.date !== dateInput.value) return;
-        if (message.type === 'trinity-hymns:error') { needsReview = draft().dirty; clearContext(); status.textContent = message.error || 'Could not load Planner. Your hymn rows are kept here.'; return; }
+        if (message.type === 'trinity-hymns:error') { draft().needsReview = draft().dirty; clearContext(); status.textContent = message.error || 'Could not load Planner. Your hymn rows are kept here.'; return; }
         if (!currentResponse(message, requestId, dateInput.value) || !Array.isArray(message.context?.history)) return;
         clearTimeout(timer); saving = false; context = message.context;
         const saved = message.type === 'trinity-hymns:saved';
-        if (saved) { draft().dirty = draft().version !== savedVersion; needsReview = false; }
-        renderServices(message.savedKey);
+        if (saved) {
+            draft().dirty = draft().version !== savedVersion;
+            draft().needsReview = false;
+            draft().serviceKey = message.savedKey || draft().serviceKey;
+            draft().revision = context.services?.find(item => item.key === draft().serviceKey)?.revision ?? 0;
+        }
+        renderServices();
         if (!draft().dirty && !saved && ['eucharist', 'special'].includes(typeInput.value)) loadSelected(false);
         else { if (!saved) renderRows(); updateControls(); }
         refresh.hidden = false; disconnect.hidden = false;
-        status.textContent = saved ? draft().dirty ? 'Saving your latest hymn edits…' : 'Saved across devices.' : needsReview ? 'Review the saved service, then load its hymns or save your current rows.'
+        status.textContent = saved ? draft().dirty ? 'Saving your latest hymn edits…' : 'Saved across devices.' : draft().needsReview ? 'Review the saved service, then load its hymns or save your current rows.'
             : context.capabilities?.hymnEditor !== 1 ? 'Planner needs the hymn editor update before these rows can be saved.'
             : !['eucharist', 'special'].includes(typeInput.value) ? 'Connected for hymn history. These service choices stay in the wizard.'
             : !service.value ? 'Choose a planner service to load its hymns.'
