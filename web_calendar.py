@@ -2,7 +2,7 @@
 """
 Web-based Interactive Liturgical Calendar
 Episcopal Church Calendar with Revised Common Lectionary integration
-Version: 1.9 - OBS Scene Generation
+Version: 2.6.8 - Inline hymn choices and calendar colors
 """
 
 from flask import Flask, render_template, jsonify, request, send_file, send_from_directory, session, redirect, url_for

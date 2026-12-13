@@ -8,7 +8,17 @@ class Element {
     constructor(tag = 'input') { this.tag = tag; this.children = []; this.listeners = {}; this.hidden = false; this.disabled = false; this.storedValue = ''; this.textContent = ''; }
     get value() { return this.storedValue || (this.tag === 'select' ? this.children[0]?.value ?? '' : ''); }
     set value(value) { this.storedValue = value; }
-    append(...children) { this.children.push(...children); }
+    append(...children) {
+        for (const child of children) {
+            if (child.parentElement) {
+                child.parentElement.children = child.parentElement.children.filter(item => item !== child);
+            }
+            child.parentElement = this;
+            this.children.push(child);
+        }
+    }
+    setAttribute(name, value) { this[name] = value; }
+    focus() {}
     replaceChildren(...children) { this.children = children; this.storedValue = ''; }
     querySelectorAll(tag) { return this.children.flatMap(child => [...(child.tag === tag ? [child] : []), ...child.querySelectorAll(tag)]); }
     addEventListener(type, callback) { (this.listeners[type] ??= []).push(callback); }
@@ -17,8 +27,12 @@ class Element {
 async function fixture() {
     const elements = Object.fromEntries(['hymnPlannerPanel', 'serviceDate', 'serviceType', 'hymnPlannerStatus', 'connectHymnPlanner',
         'refreshHymnPlanner', 'disconnectHymnPlanner', 'hymnPlannerService', 'loadPlannerHymns', 'savePlannerHymns',
-        'hymnPlannerPosition', 'hymnHistorySearch', 'hymnSuggestions', 'hymnUsageHistory',
-        ...Object.values(protocol.targetFields('eucharist'))].map(id => [id, new Element(id === 'hymnPlannerPosition' || id === 'hymnPlannerService' ? 'select' : 'input')]));
+        'hymnPlannerServiceActions', 'hymnPicker', 'hymnPickerStatus', 'hymnPickerResults', 'hymnHistorySearch', 'hymnSuggestions', 'hymnUsageHistory',
+        ...Object.values(protocol.targetFields('eucharist')),
+        ...Object.values(protocol.targetFields('evensong'))].map(id => [id, new Element(id === 'hymnPlannerService' ? 'select' : 'input')]));
+    for (const type of ['eucharist', 'evensong']) {
+        for (const id of Object.values(protocol.targetFields(type))) new Element('div').append(elements[id]);
+    }
     elements.hymnPlannerPanel.dataset = { plannerOrigin: 'https://liturgylite.beaudette.me' };
     elements.serviceDate.value = '2026-12-13'; elements.serviceType.value = 'eucharist';
     const sent = []; const timers = new Map(); let timerId = 0; let receive;
@@ -39,6 +53,9 @@ async function fixture() {
 test('wizard connects, chooses a hymn, saves only changed fields and locks editing during save', async () => {
     const f = await fixture(); const e = f.elements;
     f.click('connectHymnPlanner');
+    const openPicker = e.openingHymn.parentElement.querySelectorAll('button')[0];
+    openPicker.dispatchEvent({ type: 'click' });
+    assert.equal(e.hymnPicker.parentElement, e.openingHymn.parentElement);
     const request = f.sent.at(-1);
     f.reply({ type: 'trinity-hymns:response', id: 'stale', date: request.date, context: f.context });
     assert.equal(e.hymnSuggestions.children.length, 0);
@@ -91,6 +108,7 @@ test('suggestion and history choices cannot replace a hymn during an outstanding
     };
     f.click('connectHymnPlanner');
     f.reply({ ...f.sent.at(-1), type: 'trinity-hymns:response', context });
+    e.openingHymn.parentElement.querySelectorAll('button')[0].dispatchEvent({ type: 'click' });
     const [first, second] = e.hymnSuggestions.querySelectorAll('button');
     const [previous] = e.hymnUsageHistory.querySelectorAll('button');
     first.dispatchEvent({ type: 'click' });
@@ -116,4 +134,24 @@ test('suggestion and history choices cannot replace a hymn during an outstanding
     available.dispatchEvent({ type: 'click' });
     assert.equal(e.openingHymn.value, 'H 66 — Second suggestion');
     assert.equal(e.savePlannerHymns.disabled, false);
+});
+
+test('one inline picker follows the selected hymn field and old choices cannot change a different field', async () => {
+    const f = await fixture(); const e = f.elements;
+    const context = { ...f.context, suggestions: { ...f.context.suggestions,
+        Communion: [{ reference: 'H 321', title: 'My God, thy table' }] } };
+    f.click('connectHymnPlanner');
+    f.reply({ ...f.sent.at(-1), type: 'trinity-hymns:response', context });
+    const opening = e.openingHymn.parentElement.querySelectorAll('button')[0];
+    const communion = e.communionHymn.parentElement.querySelectorAll('button')[0];
+    opening.dispatchEvent({ type: 'click' });
+    const oldChoice = e.hymnSuggestions.querySelectorAll('button')[0];
+    communion.dispatchEvent({ type: 'click' });
+    assert.equal(e.hymnPicker.parentElement, e.communionHymn.parentElement);
+    assert.equal(opening['aria-expanded'], 'false');
+    oldChoice.dispatchEvent({ type: 'click' });
+    assert.equal(e.openingHymn.value, '');
+    assert.equal(e.communionHymn.value, '');
+    e.hymnSuggestions.querySelectorAll('button')[0].dispatchEvent({ type: 'click' });
+    assert.equal(e.communionHymn.value, 'H 321 — My God, thy table');
 });
