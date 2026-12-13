@@ -2,7 +2,7 @@
 """
 Web-based Interactive Liturgical Calendar
 Episcopal Church Calendar with Revised Common Lectionary integration
-Version: 2.6.9 - Wizard date and readings fix
+Version: 2.6.10 - Import full plans and carry calendar selection
 """
 
 from flask import Flask, render_template, jsonify, request, send_file, send_from_directory, session, redirect, url_for
@@ -5786,6 +5786,8 @@ def wizard_export():
                 service_lower_thirds.append(('Opening Hymn', service_details['openingHymn']))
             if service_details.get('sequenceHymn'):
                 service_lower_thirds.append(('Sequence Hymn', service_details['sequenceHymn']))
+            if service_details.get('anthem'):
+                service_lower_thirds.append(('Anthem', service_details['anthem']))
             if service_details.get('offertoryHymn'):
                 service_lower_thirds.append(('Offertory Hymn', service_details['offertoryHymn']))
             if service_details.get('communionMotet'):
@@ -6053,12 +6055,16 @@ def wizard_preview():
         service_items = []
         if service_details.get('preludeTitle'):
             service_items.append(('Prelude', service_details['preludeTitle']))
-        if service_details.get('openingHymn'):
-            service_items.append(('Opening Hymn', service_details['openingHymn']))
-        if service_details.get('closingHymn'):
-            service_items.append(('Closing Hymn', service_details['closingHymn']))
-        
-        for label, content in service_items[:3]:
+        for key, label in (
+            ('openingHymn', 'Opening Hymn'), ('sequenceHymn', 'Sequence Hymn'),
+            ('anthem', 'Anthem'), ('offertoryHymn', 'Offertory Hymn'),
+            ('communionHymn', 'Communion Hymn'), ('communionMotet', 'Communion Motet'),
+            ('closingHymn', 'Closing Hymn'), ('postludeTitle', 'Postlude'),
+        ):
+            if service_details.get(key):
+                service_items.append((label, service_details[key]))
+
+        for label, content in service_items:
             lower_third = create_lower_third(
                 reading_type=label,
                 reference=content,

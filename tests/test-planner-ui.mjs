@@ -27,6 +27,7 @@ class Element {
 async function fixture() {
     const elements = Object.fromEntries(['hymnPlannerPanel', 'serviceDate', 'serviceType', 'hymnPlannerStatus', 'connectHymnPlanner',
         'refreshHymnPlanner', 'disconnectHymnPlanner', 'hymnPlannerService', 'loadPlannerHymns', 'savePlannerHymns',
+        'importedPlannerService', 'importedPlannerFields', 'preludeTitle', 'anthemTitle', 'postludeTitle',
         'hymnPlannerServiceActions', 'hymnPicker', 'hymnPickerStatus', 'hymnPickerResults', 'hymnHistorySearch', 'hymnSuggestions', 'hymnUsageHistory',
         ...Object.values(protocol.targetFields('eucharist')),
         ...Object.values(protocol.targetFields('evensong'))].map(id => [id, new Element(id === 'hymnPlannerService' ? 'select' : 'input')]));
@@ -80,6 +81,17 @@ test('wizard connects, chooses a hymn, saves only changed fields and locks editi
     assert.match(e.hymnPlannerStatus.textContent, /saved/);
     e.openingHymn.value = 'An unsaved edit'; e.openingHymn.dispatchEvent({ type: 'input' });
     f.click('loadPlannerHymns');
+    const load = f.sent.at(-1);
+    assert.equal(load.type, 'trinity-hymns:load-service');
+    const plan = { hymns: save.changes, prelude: { title: 'Prelude', composer: 'Bach' },
+        anthem: { title: 'Anthem' }, postlude: { title: 'Postlude' }, notes: 'Private service notes' };
+    f.reply({ ...load, type: 'trinity-hymns:service', serviceKey: 'different-service', plan });
+    assert.equal(e.openingHymn.value, 'An unsaved edit');
+    f.reply({ ...load, type: 'trinity-hymns:service', revision: 1, plan });
+    assert.equal(e.preludeTitle.value, 'Prelude — Bach');
+    assert.equal(e.anthemTitle.value, 'Anthem');
+    assert.equal(e.postludeTitle.value, 'Postlude');
+    assert.match(e.importedPlannerFields.textContent, /Private service notes/);
     assert.equal(e.openingHymn.value, 'H 76 — On Jordan’s bank');
     assert.equal(e.savePlannerHymns.disabled, true);
     f.click('disconnectHymnPlanner');

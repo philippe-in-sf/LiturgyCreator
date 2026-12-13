@@ -26,6 +26,14 @@ if (panel) {
     let requestId = '';
     let timer;
     let saving = false;
+    let importing = null;
+    const musicFields = { prelude: 'preludeTitle', anthem: 'anthemTitle', postlude: 'postludeTitle' };
+    const imported = document.querySelector('#importedPlannerService');
+    const importedFields = document.querySelector('#importedPlannerFields');
+    function clearImportedService() {
+        imported.hidden = true;
+        importedFields.textContent = '';
+    }
     const changed = new Set();
 
     function node(tag, text, className) {
@@ -39,7 +47,7 @@ if (panel) {
         return `${formatted}${service.time ? ` at ${service.time}` : ''}${service.title ? ` · ${service.title}` : ''}`;
     }
     function useHymn(hymn, choice) {
-        if (saving || active !== choice) return;
+        if (saving || importing || active !== choice) return;
         const { field, label } = choice;
         if (field.value.trim() && field.value.trim() !== hymnText(hymn)
             && !window.confirm(`Replace the current ${label.toLowerCase()} hymn?`)) return;
@@ -66,7 +74,7 @@ if (panel) {
             } catch { /* A missing source link does not prevent choosing a hymn. */ }
         }
         const button = node('button', `Use for ${choice.label.toLowerCase()}`, 'btn btn-secondary');
-        button.disabled = saving;
+        button.disabled = saving || Boolean(importing);
         button.type = 'button'; button.addEventListener('click', () => useHymn(hymn, choice));
         article.append(button);
         return article;
@@ -97,13 +105,16 @@ if (panel) {
     }
     function updateSave() {
         serviceActions.hidden = !context || typeInput.value !== 'eucharist';
-        for (const choice of pickerButtons) choice.button.disabled = saving;
-        saveService.disabled = saving || !context || !service.value || typeInput.value !== 'eucharist' || !changed.size;
-        loadService.disabled = saving || typeInput.value !== 'eucharist' || !context?.services?.some(item => item.key === service.value);
+        for (const choice of pickerButtons) choice.button.disabled = saving || Boolean(importing);
+        saveService.disabled = saving || Boolean(importing) || !context || !service.value || typeInput.value !== 'eucharist' || !changed.size;
+        loadService.disabled = saving || Boolean(importing) || typeInput.value !== 'eucharist' || !context?.services?.some(item => item.key === service.value);
         for (const element of [connect, refresh, disconnect, service, dateInput, typeInput,
             ...Object.values(targetFields('eucharist')).map(id => document.getElementById(id))]) element.disabled = saving;
+        for (const id of [...Object.values(targetFields('eucharist')), ...Object.values(musicFields)]) {
+            document.getElementById(id).disabled = saving || Boolean(importing);
+        }
         for (const area of [suggestions, history]) {
-            for (const button of area.querySelectorAll('button')) button.disabled = saving;
+            for (const button of area.querySelectorAll('button')) button.disabled = saving || Boolean(importing);
         }
     }
     function renderServices(savedKey) {
@@ -124,7 +135,7 @@ if (panel) {
         updateSave();
     }
     function forget() {
-        clearTimeout(timer); requestId = ''; context = null; saving = false;
+        clearTimeout(timer); requestId = ''; context = null; saving = false; importing = null;
         refresh.hidden = !popup || popup.closed; disconnect.hidden = !popup;
         service.replaceChildren(); updateSave();
         render();
@@ -190,10 +201,14 @@ if (panel) {
     });
     refresh.addEventListener('click', requestHistory);
     disconnect.addEventListener('click', () => {
-        forget(); popup = null; changed.clear(); updateSave();
+        forget(); popup = null; changed.clear(); clearImportedService(); updateSave();
         status.textContent = 'Disconnected. Your hymn history has been cleared from this page.';
     });
-    service.addEventListener('change', updateSave);
+    service.addEventListener('change', () => {
+        if (importing) { clearTimeout(timer); importing = null; }
+        clearImportedService();
+        updateSave();
+    });
     for (const [label, id] of Object.entries(targetFields('eucharist'))) {
         document.getElementById(id).addEventListener('input', () => { changed.add(label); updateSave(); });
     }
@@ -223,24 +238,35 @@ if (panel) {
             return;
         }
         if (services.length > 1) {
-            status.textContent = `Found ${services.length} saved services for ${date}. Choose one and select Load this service’s hymns.`;
+            status.textContent = `Found ${services.length} saved services for ${date}. Choose one and select Import full service.`;
             return;
         }
         const fields = Object.values(targetFields('eucharist'));
         if (!changed.size && fields.every(id => !document.getElementById(id).value.trim()) && service.value === services[0].key) {
-            status.textContent = loadHymns(services[0]) ? `Loaded saved hymns for ${date}.` : `The saved service for ${date} has no hymns to load.`;
+            status.textContent = loadHymns(services[0]) ? `Loaded saved hymns for ${date}. Select Import full service for the rest of the plan.` : `The saved service for ${date} has no hymns to load.`;
             return;
         }
-        status.textContent = `Found a saved service for ${date}. Select Load this service’s hymns to replace the current hymn fields.`;
+        status.textContent = `Found a saved service for ${date}. Select Import full service to copy the full plan.`;
     }
     loadService.addEventListener('click', () => {
         if (loadService.disabled) return;
-        const selected = context?.services?.find(item => item.key === service.value);
-        if (!selected) return;
-        const fields = targetFields(typeInput.value);
-        if (Object.values(fields).some(id => document.getElementById(id).value.trim())
-            && !window.confirm('Replace the current hymn fields with this planner service’s selections?')) return;
-        status.textContent = loadHymns(selected) ? 'Loaded this service’s saved hymn selections.' : 'This saved service has no hymns.';
+        if (!popup || popup.closed) {
+            status.textContent = 'Reconnect to Planner before importing a service.';
+            return;
+        }
+        const ids = [...Object.values(targetFields('eucharist')), ...Object.values(musicFields)];
+        if (ids.some(id => document.getElementById(id).value.trim())
+            && !window.confirm('Replace the current hymn and music fields with this saved service?')) return;
+        importing = { id: crypto.randomUUID(), date: dateInput.value, serviceKey: service.value };
+        updateSave();
+        status.textContent = 'Loading the full service from Planner…';
+        popup.postMessage({ type: 'trinity-hymns:load-service', version: 1, ...importing }, plannerOrigin);
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            importing = null;
+            updateSave();
+            status.textContent = 'The full service did not load. Reconnect to Planner and try again.';
+        }, 15000);
     });
     saveService.addEventListener('click', () => {
         if (saveService.disabled || !popup || popup.closed) { status.textContent = 'Reconnect to the planner before saving.'; return; }
@@ -256,12 +282,40 @@ if (panel) {
         timer = setTimeout(() => { forget(); status.textContent = 'The save could not be confirmed. Refresh the planner history and check the service before trying again.'; }, 15000);
     });
     search.addEventListener('input', render);
-    dateInput.addEventListener('change', () => { changed.clear(); if (popup) requestHistory(); else forget(); });
-    typeInput.addEventListener('change', updateFields);
+    dateInput.addEventListener('change', () => { clearImportedService(); changed.clear(); if (popup) requestHistory(); else forget(); });
+    typeInput.addEventListener('change', () => {
+        if (importing) { clearTimeout(timer); importing = null; }
+        clearImportedService();
+        updateFields();
+    });
     window.addEventListener('message', event => {
         if (!trustedPlannerMessage(event, popup, plannerOrigin)) return;
         const message = event.data;
         if (message.type === 'trinity-hymns:ready') { if (!saving) requestHistory(); return; }
+        if (importing && message.id === importing.id && message.date === dateInput.value) {
+            const matchingService = message.serviceKey === importing.serviceKey && service.value === importing.serviceKey;
+            if (message.type !== 'trinity-hymns:error' && (message.type !== 'trinity-hymns:service' || !matchingService)) return;
+            clearTimeout(timer);
+            importing = null;
+            updateSave();
+            if (message.type === 'trinity-hymns:error') {
+                status.textContent = message.error;
+                return;
+            }
+            const { plan } = message;
+            if (!plan || !Array.isArray(plan.hymns)) return;
+            loadHymns(plan);
+            for (const [piece, id] of Object.entries(musicFields)) {
+                const music = plan[piece];
+                document.getElementById(id).value = [music?.title, music?.composer].filter(Boolean).join(' — ');
+            }
+            const selected = context.services.find(entry => entry.key === message.serviceKey);
+            if (selected) selected.revision = message.revision;
+            importedFields.textContent = JSON.stringify(plan, null, 2);
+            imported.hidden = false;
+            status.textContent = 'Imported the full service. Review all saved fields under Full imported service.';
+            return;
+        }
         if (message.id !== requestId || message.date !== dateInput.value) return;
         clearTimeout(timer);
         saving = false;
