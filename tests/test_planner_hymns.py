@@ -10,7 +10,7 @@ class PlannerHymnsTest(unittest.TestCase):
         client = app.test_client()
         html = client.get('/wizard').get_data(as_text=True)
         self.assertIn('Connect Liturgy Planner', html)
-        self.assertIn('data-planner-origin="https://liturgylite.beaudette.me"', html)
+        self.assertIn('data-planner-origin="https://liturgy.trinity-connector.org"', html)
         self.assertIn('id="communionHymn"', html)
         with client.get('/static/planner-hymns.mjs') as response:
             self.assertEqual(response.status_code, 200)
