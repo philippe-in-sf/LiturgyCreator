@@ -197,20 +197,50 @@ if (panel) {
     for (const [label, id] of Object.entries(targetFields('eucharist'))) {
         document.getElementById(id).addEventListener('input', () => { changed.add(label); updateSave(); });
     }
+    function loadHymns(selected) {
+        const fields = targetFields('eucharist');
+        const aliases = { Entrance: /^(entrance|opening|processional)/i, Sequence: /^(sequence|gradual|gospel)/i,
+            Offertory: /^(offertory|offering)/i, Communion: /^(communion|at communion|distribution)/i, Closing: /^(closing|recessional|sending)/i };
+        let loaded = false;
+        for (const [label, id] of Object.entries(fields)) {
+            const hymn = selected.hymns.find(item => aliases[label].test(item.position) && hymnText(item));
+            document.getElementById(id).value = hymn ? hymnText(hymn) : '';
+            loaded ||= Boolean(hymn);
+        }
+        changed.clear();
+        updateSave();
+        return loaded;
+    }
+    function showConnectionStatus() {
+        const date = context.appointment?.name ?? dateInput.value;
+        if (typeInput.value !== 'eucharist') {
+            status.textContent = 'Connected. Saved service import is available for Eucharist.';
+            return;
+        }
+        const services = context.services ?? [];
+        if (!services.length) {
+            status.textContent = `Connected. No saved Eucharist services for ${date} (${dateInput.value}).`;
+            return;
+        }
+        if (services.length > 1) {
+            status.textContent = `Found ${services.length} saved services for ${date}. Choose one and select Load this service’s hymns.`;
+            return;
+        }
+        const fields = Object.values(targetFields('eucharist'));
+        if (!changed.size && fields.every(id => !document.getElementById(id).value.trim()) && service.value === services[0].key) {
+            status.textContent = loadHymns(services[0]) ? `Loaded saved hymns for ${date}.` : `The saved service for ${date} has no hymns to load.`;
+            return;
+        }
+        status.textContent = `Found a saved service for ${date}. Select Load this service’s hymns to replace the current hymn fields.`;
+    }
     loadService.addEventListener('click', () => {
+        if (loadService.disabled) return;
         const selected = context?.services?.find(item => item.key === service.value);
         if (!selected) return;
         const fields = targetFields(typeInput.value);
         if (Object.values(fields).some(id => document.getElementById(id).value.trim())
             && !window.confirm('Replace the current hymn fields with this planner service’s selections?')) return;
-        const aliases = { Entrance: /^(entrance|opening|processional)/i, Sequence: /^(sequence|gradual|gospel)/i,
-            Offertory: /^(offertory|offering)/i, Communion: /^(communion|at communion|distribution)/i, Closing: /^(closing|recessional|sending)/i };
-        for (const [label, id] of Object.entries(fields)) {
-            const hymn = selected.hymns.find(item => aliases[label].test(item.position));
-            document.getElementById(id).value = hymn ? hymnText(hymn) : '';
-        }
-        changed.clear(); updateSave();
-        status.textContent = 'Loaded this service’s saved hymn selections.';
+        status.textContent = loadHymns(selected) ? 'Loaded this service’s saved hymn selections.' : 'This saved service has no hymns.';
     });
     saveService.addEventListener('click', () => {
         if (saveService.disabled || !popup || popup.closed) { status.textContent = 'Reconnect to the planner before saving.'; return; }
@@ -241,8 +271,8 @@ if (panel) {
         if (message.type === 'trinity-hymns:saved') changed.clear();
         renderServices(message.savedKey);
         refresh.hidden = false; disconnect.hidden = false;
-        status.textContent = message.type === 'trinity-hymns:saved' ? 'Hymn selections saved to Planner.'
-            : `Connected · ${context.appointment?.name ?? dateInput.value}. Refresh after changing a plan.`;
+        if (message.type === 'trinity-hymns:saved') status.textContent = 'Hymn selections saved to Planner.';
+        else showConnectionStatus();
         render();
     });
     updateFields();
