@@ -2948,6 +2948,7 @@
                         const button = document.createElement('button');
                         button.className = 'day-cell';
                         button.onclick = () => selectDate(day.date, button);
+                        if (day.date === calendarDateKey(selectedDate)) button.classList.add('selected');
                         
                         // Set background color based on liturgical season
                         if (day.liturgical_info) {
@@ -3003,6 +3004,12 @@
             return brightness > 128 ? 'black' : 'white';
         }
 
+        function calendarDateKey(date) {
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${date.getFullYear()}-${month}-${day}`;
+        }
+
         function selectDate(dateStr, button) {
             document.getElementById('serviceWizardLink').href = '/wizard?' + new URLSearchParams({ date: dateStr });
             // Parse date safely without timezone issues
@@ -3025,7 +3032,7 @@
             });
             
             // Add selection styling to clicked date
-            button.classList.add('selected');
+            button?.classList.add('selected');
             
             // Load readings for selected date with current service type
             loadReadingsForDate(dateStr);
@@ -3130,7 +3137,7 @@
 
         function goToToday() {
             currentDate = new Date();
-            selectedDate = new Date();
+            selectDate(calendarDateKey(currentDate));
             loadCalendar();
         }
 

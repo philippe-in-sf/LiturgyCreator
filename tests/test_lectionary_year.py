@@ -77,6 +77,25 @@ class AppointedReadingsTest(unittest.TestCase):
         self.assertEqual(result['readings']['psalm']['text'], 'First response.')
         self.assertEqual(result['readings']['gospel']['reference'], 'John 1:6-8,19-28')
 
+    def test_palm_sunday_uses_the_word_readings(self):
+        palms = """<h2><i>at</i> The Liturgy of the Palms</h2>
+        <h2>The Gospel</h2><h3>Matthew 21:1-11</h3><p>Procession Gospel.</p>
+        <h2>The Psalm</h2><h3>Psalm 118</h3><p>Procession Psalm.</p>
+        <h2><i>at</i> The Liturgy of the Word</h2>"""
+        word = LESSONS.replace('Psalm 126', 'Psalm 31:9-16').replace('John 1:6-8,19-28', 'Matthew 26:14–27:66')
+        result = self.fetcher._parse_appointed_lessons(palms + word, datetime(2026, 3, 29))
+        readings = result['readings']
+        self.assertEqual(readings['psalm']['reference'], 'Psalm 31:9-16')
+        self.assertEqual(readings['gospel'], {'reference': 'Matthew 26:14–27:66', 'text': 'Gospel text.'})
+
+    def test_final_lesson_ends_at_structured_or_unmarked_footer(self):
+        footer = """<p>Optional parts of the readings are set off in square brackets.</p>
+        <p>Publication information.</p><p>Return to <a href="/">The Lectionary Page</a></p>"""
+        for tail in (f'<footer>{footer}</footer>', footer):
+            with self.subTest(tail=tail):
+                result = self.fetcher._parse_appointed_lessons(LESSONS + tail, datetime(2026, 12, 13))
+                self.assertEqual(result['readings']['gospel']['text'], 'Gospel text.')
+
     def test_missing_day_returns_unavailable_instead_of_sample_readings(self):
         with patch.object(self.fetcher.session, 'get', return_value=Mock(text=CALENDAR)):
             result = self.fetcher.fetch_daily_readings(datetime(2026, 12, 20))
