@@ -155,3 +155,32 @@ test('one inline picker follows the selected hymn field and old choices cannot c
     e.hymnSuggestions.querySelectorAll('button')[0].dispatchEvent({ type: 'click' });
     assert.equal(e.communionHymn.value, 'H 321 — My God, thy table');
 });
+
+test('one matching service fills a blank draft, while refresh preserves edits', async () => {
+    const f = await fixture(); const e = f.elements;
+    const service = { key: 'eucharist/2026-12-13', revision: 1, hymns: [
+        { position: 'Entrance', title: 'Saved opening', reference: 'H 76' },
+    ] };
+    f.click('connectHymnPlanner');
+    f.reply({ ...f.sent.at(-1), type: 'trinity-hymns:response', context: { ...f.context, services: [service] } });
+    assert.equal(e.openingHymn.value, 'H 76 — Saved opening');
+    assert.equal(e.savePlannerHymns.disabled, true);
+    assert.match(e.hymnPlannerStatus.textContent, /Loaded saved hymns/);
+    e.openingHymn.value = '';
+    e.openingHymn.dispatchEvent({ type: 'input' });
+    f.click('refreshHymnPlanner');
+    f.reply({ ...f.sent.at(-1), type: 'trinity-hymns:response', context: { ...f.context, services: [service] } });
+    assert.equal(e.openingHymn.value, '');
+});
+
+test('connection reports whether the selected date has zero or multiple saved services', async () => {
+    const f = await fixture(); const e = f.elements;
+    f.click('connectHymnPlanner');
+    f.reply({ ...f.sent.at(-1), type: 'trinity-hymns:response', context: f.context });
+    assert.match(e.hymnPlannerStatus.textContent, /No saved Eucharist services.*2026-12-13/);
+    f.click('refreshHymnPlanner');
+    const services = [{ key: 'early', hymns: [] }, { key: 'late', hymns: [] }];
+    f.reply({ ...f.sent.at(-1), type: 'trinity-hymns:response', context: { ...f.context, services } });
+    assert.match(e.hymnPlannerStatus.textContent, /Found 2 saved services/);
+    assert.equal(e.loadPlannerHymns.disabled, true);
+});

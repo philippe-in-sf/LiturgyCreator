@@ -2,7 +2,7 @@
 """
 Web-based Interactive Liturgical Calendar
 Episcopal Church Calendar with Revised Common Lectionary integration
-Version: 2.6.8 - Inline hymn choices and calendar colors
+Version: 2.6.9 - Wizard date and readings fix
 """
 
 from flask import Flask, render_template, jsonify, request, send_file, send_from_directory, session, redirect, url_for
