@@ -1070,14 +1070,26 @@
         const totalSteps = 6;
         let wizardData = {};
         
+        function upcomingSunday(today = new Date()) {
+            const sunday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+            sunday.setDate(sunday.getDate() + (7 - sunday.getDay()) % 7);
+            const month = String(sunday.getMonth() + 1).padStart(2, '0');
+            const day = String(sunday.getDate()).padStart(2, '0');
+            return `${sunday.getFullYear()}-${month}-${day}`;
+        }
+
+        function readingsUrl(date) {
+            const type = document.getElementById('serviceType').value;
+            const serviceType = type === 'evensong' ? 'evensong' : 'eucharist';
+            return `/api/readings/${encodeURIComponent(date)}?service_type=${serviceType}`;
+        }
+
         function init() {
             loadFromStorage();
+            const dateInput = document.getElementById('serviceDate');
+            if (!dateInput.value) dateInput.value = upcomingSunday();
+            onServiceTypeChange();
             updateStepDisplay();
-            
-            const today = new Date();
-            const nextSunday = new Date(today);
-            nextSunday.setDate(today.getDate() + (7 - today.getDay()));
-            document.getElementById('serviceDate').value = nextSunday.toISOString().split('T')[0];
             
             document.getElementById('serviceDate').addEventListener('change', onDateChange);
             document.getElementById('serviceType').addEventListener('change', onServiceTypeChange);
@@ -1309,17 +1321,16 @@
             const dateStr = document.getElementById('serviceDate').value;
             if (!dateStr) return;
             
-            fetch(`/api/readings/${dateStr}`)
+            fetch(readingsUrl(dateStr))
                 .then(response => response.json())
                 .then(data => {
-                    if (data.success) {
-                        const infoDiv = document.getElementById('liturgicalInfoDisplay');
-                        infoDiv.style.display = 'block';
-                        document.getElementById('liturgicalCelebration').textContent = 
-                            data.celebration || data.proper || 'Sunday Service';
-                        document.getElementById('liturgicalSeason').textContent = 
-                            data.season || '';
-                    }
+                    if (document.getElementById('serviceDate').value !== dateStr) return;
+                    const infoDiv = document.getElementById('liturgicalInfoDisplay');
+                    infoDiv.style.display = data.liturgical_info ? 'block' : 'none';
+                    document.getElementById('liturgicalCelebration').textContent =
+                        data.celebration || data.liturgical_info?.feast_day || '';
+                    document.getElementById('liturgicalSeason').textContent =
+                        data.liturgical_info?.season || '';
                 })
                 .catch(err => console.error('Error fetching liturgical info:', err));
         }
@@ -1364,7 +1375,7 @@
             loadingDiv.style.display = 'block';
             container.style.display = 'none';
             
-            fetch(`/api/readings/${dateStr}`)
+            fetch(readingsUrl(dateStr))
                 .then(response => {
                     if (!response.ok) {
                         throw new Error(`HTTP error: ${response.status}`);
@@ -1380,11 +1391,10 @@
                         wizardData.celebration = data.celebration || '';
                         wizardData.liturgicalInfo = data.liturgical_info || {};
                     } else {
-                        container.innerHTML = `
-                            <div class="status-message" style="background: #fff3cd; color: #856404; border: 1px solid #ffc107;">
-                                <p>No readings found for this date. You can still proceed with service details.</p>
-                            </div>
-                        `;
+                        const notice = document.createElement('p');
+                        notice.className = 'status-message';
+                        notice.textContent = data.message || 'No readings found for this date.';
+                        container.replaceChildren(notice);
                     }
                 })
                 .catch(err => {
@@ -1403,11 +1413,14 @@
             const container = document.getElementById('readingsContainer');
             container.innerHTML = '';
             
-            const readingOrder = ['first_reading', 'psalm', 'second_reading', 'gospel'];
+            const isEvensong = document.getElementById('serviceType').value === 'evensong';
+            const readingOrder = isEvensong
+                ? ['psalm', 'first_reading', 'second_reading', 'gospel']
+                : ['first_reading', 'psalm', 'second_reading', 'gospel'];
             const readingLabels = {
-                'first_reading': 'First Reading',
+                'first_reading': isEvensong ? 'First Lesson' : 'First Reading',
                 'psalm': 'Psalm',
-                'second_reading': 'Second Reading',
+                'second_reading': isEvensong ? 'Second Lesson' : 'Second Reading',
                 'gospel': 'Gospel'
             };
             
