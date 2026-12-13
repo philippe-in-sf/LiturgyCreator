@@ -1,7 +1,7 @@
 export function trustedPlannerMessage(event, popup, origin) {
     return Boolean(popup && event.source === popup && event.origin === origin
         && event.data?.version === 1
-        && ['trinity-hymns:ready', 'trinity-hymns:response', 'trinity-hymns:saved', 'trinity-hymns:error'].includes(event.data.type));
+        && ['trinity-hymns:ready', 'trinity-hymns:response', 'trinity-hymns:saved', 'trinity-hymns:service', 'trinity-hymns:error'].includes(event.data.type));
 }
 
 export function hymnText(hymn) {

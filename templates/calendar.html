@@ -1362,7 +1362,7 @@
                 
                 <!-- Service Wizard -->
                 <div class="panel-section wizard-section">
-                    <a href="/wizard" class="wizard-btn" style="display: block; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; text-decoration: none; padding: 14px 20px; border-radius: 8px; font-weight: 600; text-align: center; margin-bottom: 8px; transition: all 0.2s ease; box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);">
+                    <a href="/wizard" id="serviceWizardLink" class="wizard-btn" style="display: block; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; text-decoration: none; padding: 14px 20px; border-radius: 8px; font-weight: 600; text-align: center; margin-bottom: 8px; transition: all 0.2s ease; box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);">
                         🎬 Start Service Prep Wizard
                     </a>
                     <p style="font-size: 0.75rem; color: var(--text-muted); text-align: center; margin: 0;">Step-by-step guided graphics generation</p>
@@ -3004,6 +3004,7 @@
         }
 
         function selectDate(dateStr, button) {
+            document.getElementById('serviceWizardLink').href = '/wizard?' + new URLSearchParams({ date: dateStr });
             // Parse date safely without timezone issues
             const [year, month, day] = dateStr.split('-').map(Number);
             selectedDate = new Date(year, month - 1, day); // month is 0-indexed in JS
@@ -5303,7 +5304,7 @@
     
     <footer style="background-color: #f8f9fa; border-top: 1px solid #dee2e6; padding: 20px; margin-top: 40px; text-align: center; color: #6c757d; font-size: 14px;">
         <div style="margin-bottom: 10px;">
-            <strong>Episcopal Liturgical Calendar Tool v2.6.9</strong>
+            <strong>Episcopal Liturgical Calendar Tool v2.6.10</strong>
         </div>
         <div>
             This tool is provided under a public domain license, without copyright attached. Please courtesy credit Philippe Beaudette/Trinity Episcopal Church, Tulsa, OK.

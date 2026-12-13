@@ -692,11 +692,15 @@
                     <div id="hymnPlannerServiceActions" hidden>
                     <div class="form-group"><label for="hymnPlannerService">Planner service</label><select id="hymnPlannerService"></select></div>
                     <div class="hymn-connection-actions">
-                        <button type="button" class="btn btn-secondary" id="loadPlannerHymns" disabled>Load this service’s hymns</button>
+                        <button type="button" class="btn btn-secondary" id="loadPlannerHymns" disabled>Import full service</button>
                         <button type="button" class="btn btn-secondary" id="savePlannerHymns" disabled>Save hymn changes to Planner</button>
                     </div>
-                    <p>Only changed hymn fields are saved. Choose the Eucharist service to update, or create a new one.</p>
+                    <p>Import copies the selected service into this wizard. Save hymn changes sends only edited hymn fields back to Planner.</p>
                     </div>
+                    <details id="importedPlannerService" hidden>
+                        <summary>Full imported service</summary>
+                        <pre id="importedPlannerFields" style="white-space: pre-wrap; overflow-wrap: anywhere;"></pre>
+                    </details>
                 </section>
                 <div id="hymnPicker" hidden>
                     <p id="hymnPickerStatus">Connect Liturgy Planner above to see suggestions and history.</p>
@@ -724,6 +728,10 @@
                         <div class="form-group">
                             <label for="sequenceHymn">Sequence Hymn</label>
                             <input type="text" id="sequenceHymn" placeholder="e.g., Hymn 525 - The Church's one foundation">
+                        </div>
+                        <div class="form-group">
+                            <label for="anthemTitle">Anthem</label>
+                            <input type="text" id="anthemTitle">
                         </div>
                         <div class="form-group">
                             <label for="offertoryHymn">Offertory Hymn</label>
@@ -1087,6 +1095,11 @@
         function init() {
             loadFromStorage();
             const dateInput = document.getElementById('serviceDate');
+            const calendarDate = new URLSearchParams(window.location.search).get('date');
+            if (/^\d{4}-\d{2}-\d{2}$/.test(calendarDate ?? '')) {
+                const parsed = new Date(calendarDate + 'T00:00:00Z');
+                if (!Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === calendarDate) dateInput.value = calendarDate;
+            }
             if (!dateInput.value) dateInput.value = upcomingSunday();
             onServiceTypeChange();
             updateStepDisplay();
@@ -1144,6 +1157,7 @@
                     preludeTitle: document.getElementById('preludeTitle').value,
                     openingHymn: document.getElementById('openingHymn').value,
                     sequenceHymn: document.getElementById('sequenceHymn').value,
+                    anthem: document.getElementById('anthemTitle').value,
                     offertoryHymn: document.getElementById('offertoryHymn').value,
                     communionMotet: document.getElementById('communionMotet').value,
                     communionHymn: document.getElementById('communionHymn').value,
