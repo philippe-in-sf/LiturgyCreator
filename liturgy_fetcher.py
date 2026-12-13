@@ -186,36 +186,47 @@ class LiturgyFetcher:
             'the second reading': 'second_reading',
             'the gospel': 'gospel',
         }
-        # Some source pages place headings outside article tags. Use document
-        # heading boundaries so those lessons are not silently dropped.
-        for heading in soup.find_all('h2'):
-            category = categories.get(heading.get_text(' ', strip=True).lower())
-            if not category or category in readings:
+        # Palm Sunday has two liturgies. The Communion reading set comes from
+        # the Word, rather than the procession's Gospel and Psalm.
+        headings = [(heading, heading.get_text(' ', strip=True).lower())
+                    for heading in soup.find_all('h2')]
+        palms = 'the liturgy of the palms'
+        word = 'the liturgy of the word'
+        in_palms = False
+        for heading, label in headings:
+            section = label.removeprefix('at ')
+            if section in (palms, word):
+                in_palms = section == palms
                 continue
-            citation = None if category == 'collect' else heading.find_next('h3')
-            if citation and citation.find_previous('h2') is not heading:
+            category = categories.get(label)
+            if in_palms or not category or category in readings:
                 continue
+            reference = 'Collect' if category == 'collect' else ''
             paragraphs = []
-            for paragraph in soup.find_all('p'):
-                if paragraph.find_previous('h2') is not heading:
-                    continue
-                if 'psalmLatin' in paragraph.get('class', []):
-                    continue
-                if citation and paragraph.find_previous('h3') is not citation:
-                    continue
-                # Collect alternatives share a heading; use the first option.
-                if paragraph.get_text(' ', strip=True).lower() in ('or', 'or this'):
+            # Some headings sit outside <article>. Bound the lesson in
+            # document order, including where older pages omit a footer tag.
+            for element in heading.find_all_next(['h2', 'h3', 'p', 'footer', 'nav']):
+                if element.name in ('h2', 'footer', 'nav') or element.find_parent(['footer', 'nav']):
                     break
-                for br in paragraph.find_all('br'):
+                if element.name == 'h3':
+                    if reference:
+                        break
+                    reference = element.get_text(' ', strip=True)
+                    continue
+                normalized = element.get_text(' ', strip=True).lower()
+                if normalized in ('or', 'or this') or normalized.startswith((
+                    'optional parts of the readings', 'the bible texts of the', 'return to the lectionary page',
+                )):
+                    break
+                if not reference or 'psalmLatin' in element.get('class', []):
+                    continue
+                for br in element.find_all('br'):
                     br.replace_with('\n')
-                text = paragraph.get_text().strip()
+                text = element.get_text().strip()
                 if text:
                     paragraphs.append(re.sub(r'[ \t]+', ' ', text))
             if paragraphs:
-                readings[category] = {
-                    'reference': citation.get_text(' ', strip=True) if citation else 'Collect',
-                    'text': '\n\n'.join(paragraphs),
-                }
+                readings[category] = {'reference': reference, 'text': '\n\n'.join(paragraphs)}
         if not readings.get('gospel') or not readings.get('first_reading'):
             return None
         title = soup.find('h1')
