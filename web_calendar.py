@@ -5681,7 +5681,7 @@ def preview_concert_program():
 @app.route('/wizard')
 def wizard():
     """Service Preparation Wizard - step-by-step graphics generation"""
-    return render_template('wizard.html', planner_origin=os.environ.get('PLANNER_ORIGIN', 'https://liturgylite.beaudette.me').rstrip('/'))
+    return render_template('wizard.html', planner_origin=os.environ.get('PLANNER_ORIGIN', 'https://liturgy.trinity-connector.org').rstrip('/'))
 
 @app.route('/api/wizard_export', methods=['POST'])
 def wizard_export():

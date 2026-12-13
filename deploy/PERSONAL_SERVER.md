@@ -57,26 +57,29 @@ church equipment; moving hosts does not establish that connectivity.
 
 ## Linked hymn planning
 
-The service wizard can connect to `https://liturgylite.beaudette.me` for its existing
-hymn suggestions and the signed-in user's current usage history. Choose **Connect
+The service wizard connects to `https://liturgy.trinity-connector.org` for saved
+service imports, hymn suggestions and the signed-in user's usage history. Choose **Connect
 Liturgy Planner**, sign in in the popup, and keep it open. If signing in breaks
 the window connection, choose Connect again. **Refresh hymn history** reloads
 current plans; **Disconnect** clears the loaded context from this page.
 
-Choose a position to use a suggestion or an earlier hymn. For Eucharist services,
-choose the planner service to update or create a new one. **Load this service’s
-hymns** imports its saved selections. **Save hymn changes to Planner** writes only
-changed hymn fields, leaving notes and other selections intact. Multiple services
-on the same date require choosing the target. A revision conflict requires
-refreshing. After an unconfirmed save, refresh and check the service before retrying.
-Usage history records planned selections before the selected date.
+Choose the saved service and select **Import full service** to copy it into the
+wizard. Review its details under **Full imported service**. **Save hymn changes
+to Planner** writes only changed hymn fields, preserving other saved fields.
+A revision conflict requires refreshing. After an unconfirmed save, refresh
+and check the service before retrying. Usage history records planned selections
+before the selected date.
 
-The planner owns authentication, storage and conflict checks. No planner credentials
-or complete plans are sent to Trinity Connector. Both windows check the exact
-origin and sender, and Trinity retains hymn context only in page memory. The
+The planner owns authentication, storage and conflict checks. Both windows
+check the exact origin and sender. The popup shares the selected service only
+when it is imported and keeps session credentials in the planner. The
 planner bridge trusts the canonical Trinity HTTPS origin; development previews
 must explicitly configure both origins. `PLANNER_ORIGIN` selects the planner
-origin on the Trinity side and defaults to the production planner.
+origin on the Trinity side and defaults to the production planner. During the
+hostname cutover, update the existing `PLANNER_ORIGIN` in
+`/etc/trinity-connector.env` to `https://liturgy.trinity-connector.org` and restart
+the service after the planner is serving the new address. The popup must load
+from the exact configured origin for service import to work.
 
 Communion hymns have a separate field and exported graphic from Communion motets.
 ATEM connection/control entry points are hidden from the calendar's Advanced Tools.

@@ -4,7 +4,7 @@ import { trustedPlannerMessage, currentResponse, targetFields, hymnText, parseHy
 
 test('planner messages require both the exact origin and the connected window', () => {
     const popup = {};
-    const origin = 'https://liturgylite.beaudette.me';
+    const origin = 'https://liturgy.trinity-connector.org';
     const event = { source: popup, origin, data: { type: 'trinity-hymns:response', version: 1 } };
     assert.equal(trustedPlannerMessage(event, popup, origin), true);
     assert.equal(trustedPlannerMessage({ ...event, origin: 'https://evil.example' }, popup, origin), false);

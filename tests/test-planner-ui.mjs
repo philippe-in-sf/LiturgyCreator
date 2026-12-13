@@ -34,10 +34,10 @@ async function fixture() {
     for (const type of ['eucharist', 'evensong']) {
         for (const id of Object.values(protocol.targetFields(type))) new Element('div').append(elements[id]);
     }
-    elements.hymnPlannerPanel.dataset = { plannerOrigin: 'https://liturgylite.beaudette.me' };
+    elements.hymnPlannerPanel.dataset = { plannerOrigin: 'https://liturgy.trinity-connector.org' };
     elements.serviceDate.value = '2026-12-13'; elements.serviceType.value = 'eucharist';
     const sent = []; const timers = new Map(); let timerId = 0; let receive;
-    const popup = { closed: false, postMessage(message, origin) { assert.equal(origin, 'https://liturgylite.beaudette.me'); sent.push(message); } };
+    const popup = { closed: false, postMessage(message, origin) { assert.equal(origin, 'https://liturgy.trinity-connector.org'); sent.push(message); } };
     const source = (await readFile(new URL('../static/planner-hymns.mjs', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '');
     runInNewContext(source, { ...protocol, crypto, Event, URL, Intl, Date,
         setTimeout(callback) { timers.set(++timerId, callback); return timerId; }, clearTimeout(id) { timers.delete(id); },
@@ -45,7 +45,7 @@ async function fixture() {
         window: { open: () => popup, confirm: () => true, addEventListener(type, callback) { receive = callback; } },
     });
     const click = id => elements[id].dispatchEvent({ type: 'click' });
-    const reply = data => receive({ source: popup, origin: 'https://liturgylite.beaudette.me', data: { version: 1, ...data } });
+    const reply = data => receive({ source: popup, origin: 'https://liturgy.trinity-connector.org', data: { version: 1, ...data } });
     const context = { date: '2026-12-13', appointment: { name: 'Third Sunday of Advent' }, history: [], services: [],
         suggestions: { Entrance: [{ reference: 'H 76', title: 'On Jordan’s bank' }] } };
     return { elements, sent, timers, click, reply, context };
