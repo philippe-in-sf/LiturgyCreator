@@ -212,15 +212,14 @@
             color: var(--text-secondary, #6b7280);
         }
         
-        .today {
-            background: #ffc107 !important;
-            color: black;
+        .day-cell.today {
+            box-shadow: inset 0 0 0 2px #675101;
             font-weight: bold;
         }
-        
-        .selected {
-            background: #007bff !important;
-            color: white;
+
+        .day-cell.selected {
+            outline: 3px solid #175bb5;
+            outline-offset: -5px;
         }
         
         .sunday {
@@ -2948,7 +2947,7 @@
                     } else {
                         const button = document.createElement('button');
                         button.className = 'day-cell';
-                        button.onclick = () => selectDate(day.date);
+                        button.onclick = () => selectDate(day.date, button);
                         
                         // Set background color based on liturgical season
                         if (day.liturgical_info) {
@@ -2959,6 +2958,7 @@
                         // Add special classes
                         if (day.is_today) {
                             button.classList.add('today');
+                            button.setAttribute('aria-current', 'date');
                         }
                         if (day.liturgical_info && day.liturgical_info.is_sunday) {
                             button.classList.add('sunday');
@@ -2972,7 +2972,9 @@
                         dayInfo.className = 'day-info';
                         
                         if (day.liturgical_info) {
-                            if (day.liturgical_info.is_sunday) {
+                            if (day.liturgical_info.color === 'gaudete') {
+                                dayInfo.textContent = 'Gaudete Sunday';
+                            } else if (day.liturgical_info.is_sunday) {
                                 dayInfo.textContent = 'Sunday';
                             } else if (day.liturgical_info.feast_day) {
                                 dayInfo.textContent = day.liturgical_info.feast_day.substring(0, 12) + '...';
@@ -3001,7 +3003,7 @@
             return brightness > 128 ? 'black' : 'white';
         }
 
-        function selectDate(dateStr) {
+        function selectDate(dateStr, button) {
             // Parse date safely without timezone issues
             const [year, month, day] = dateStr.split('-').map(Number);
             selectedDate = new Date(year, month - 1, day); // month is 0-indexed in JS
@@ -3022,7 +3024,7 @@
             });
             
             // Add selection styling to clicked date
-            event.target.classList.add('selected');
+            button.classList.add('selected');
             
             // Load readings for selected date with current service type
             loadReadingsForDate(dateStr);
@@ -5301,7 +5303,7 @@
     
     <footer style="background-color: #f8f9fa; border-top: 1px solid #dee2e6; padding: 20px; margin-top: 40px; text-align: center; color: #6c757d; font-size: 14px;">
         <div style="margin-bottom: 10px;">
-            <strong>Episcopal Liturgical Calendar Tool v2.6.7</strong>
+            <strong>Episcopal Liturgical Calendar Tool v2.6.8</strong>
         </div>
         <div>
             This tool is provided under a public domain license, without copyright attached. Please courtesy credit Philippe Beaudette/Trinity Episcopal Church, Tulsa, OK.

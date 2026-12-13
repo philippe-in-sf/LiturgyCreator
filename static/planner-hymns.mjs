@@ -12,7 +12,12 @@ if (panel) {
     const service = document.querySelector('#hymnPlannerService');
     const loadService = document.querySelector('#loadPlannerHymns');
     const saveService = document.querySelector('#savePlannerHymns');
-    const position = document.querySelector('#hymnPlannerPosition');
+    const serviceActions = document.querySelector('#hymnPlannerServiceActions');
+    const picker = document.querySelector('#hymnPicker');
+    const pickerStatus = document.querySelector('#hymnPickerStatus');
+    const pickerResults = document.querySelector('#hymnPickerResults');
+    const pickerButtons = [];
+    let active = null;
     const search = document.querySelector('#hymnHistorySearch');
     const suggestions = document.querySelector('#hymnSuggestions');
     const history = document.querySelector('#hymnUsageHistory');
@@ -33,18 +38,19 @@ if (panel) {
         const formatted = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${service.date}T00:00:00Z`));
         return `${formatted}${service.time ? ` at ${service.time}` : ''}${service.title ? ` · ${service.title}` : ''}`;
     }
-    function useHymn(hymn) {
-        if (saving) return;
-        const field = document.getElementById(targetFields(typeInput.value)[position.value]);
-        if (!field) return;
+    function useHymn(hymn, choice) {
+        if (saving || active !== choice) return;
+        const { field, label } = choice;
         if (field.value.trim() && field.value.trim() !== hymnText(hymn)
-            && !window.confirm(`Replace the current ${position.value.toLowerCase()} hymn?`)) return;
+            && !window.confirm(`Replace the current ${label.toLowerCase()} hymn?`)) return;
         field.value = hymnText(hymn);
         field.dispatchEvent(new Event('input', { bubbles: true }));
         field.dispatchEvent(new Event('change', { bubbles: true }));
-        status.textContent = `Added ${hymnText(hymn)} to ${position.value.toLowerCase()}.`;
+        status.textContent = `Added ${hymnText(hymn)} to ${label.toLowerCase()}.`;
+        field.focus();
     }
     function card(hymn, lastPlanned) {
+        const choice = active;
         const article = node('article', undefined, 'hymn-choice');
         article.append(node('strong', hymnText(hymn)));
         if (hymn.why) article.append(node('p', hymn.why));
@@ -59,16 +65,19 @@ if (panel) {
                 }
             } catch { /* A missing source link does not prevent choosing a hymn. */ }
         }
-        const button = node('button', `Use for ${position.value.toLowerCase()}`, 'btn btn-secondary');
+        const button = node('button', `Use for ${choice.label.toLowerCase()}`, 'btn btn-secondary');
         button.disabled = saving;
-        button.type = 'button'; button.addEventListener('click', () => useHymn(hymn));
+        button.type = 'button'; button.addEventListener('click', () => useHymn(hymn, choice));
         article.append(button);
         return article;
     }
     function render() {
         suggestions.replaceChildren(); history.replaceChildren();
-        if (!context || context.date !== dateInput.value) return;
-        const entries = typeInput.value === 'eucharist' ? context.suggestions?.[position.value] ?? [] : [];
+        const ready = Boolean(context && context.date === dateInput.value);
+        pickerStatus.hidden = ready;
+        pickerResults.hidden = !ready;
+        if (!ready || !active) return;
+        const entries = typeInput.value === 'eucharist' ? context.suggestions?.[active.label] ?? [] : [];
         if (!entries.length) suggestions.append(node('p', typeInput.value === 'eucharist'
             ? 'No curated suggestions for this date and position. You can still choose from your history.'
             : 'Curated suggestions are for Eucharist services. Your hymn history is available below.'));
@@ -87,6 +96,8 @@ if (panel) {
         if (matches.length > 40) history.append(node('p', 'Showing 40 hymns. Search to narrow the list.'));
     }
     function updateSave() {
+        serviceActions.hidden = !context || typeInput.value !== 'eucharist';
+        for (const choice of pickerButtons) choice.button.disabled = saving;
         saveService.disabled = saving || !context || !service.value || typeInput.value !== 'eucharist' || !changed.size;
         loadService.disabled = saving || typeInput.value !== 'eucharist' || !context?.services?.some(item => item.key === service.value);
         for (const element of [connect, refresh, disconnect, service, dateInput, typeInput,
@@ -130,16 +141,41 @@ if (panel) {
         popup.postMessage({ type: 'trinity-hymns:request', version: 1, id: requestId, date: dateInput.value }, plannerOrigin);
         timer = setTimeout(() => { status.textContent = 'Finish signing in to the planner, then choose Connect Liturgy Planner again if needed.'; }, 15000);
     }
-    function updateFields() {
-        const previous = position.value;
-        position.replaceChildren();
-        const fields = targetFields(typeInput.value);
-        panel.hidden = !Object.keys(fields).length;
-        for (const label of Object.keys(fields)) {
-            const option = node('option', label === 'Entrance' ? 'Opening / entrance hymn' : `${label} hymn`);
-            option.value = label; position.append(option);
+    function closePicker() {
+        active?.button.setAttribute('aria-expanded', 'false');
+        active = null;
+        picker.hidden = true;
+    }
+    for (const type of ['eucharist', 'evensong']) {
+        for (const [label, id] of Object.entries(targetFields(type))) {
+            const field = document.getElementById(id);
+            const button = node('button', 'Suggestions & history', 'btn btn-secondary hymn-picker-toggle');
+            const positionName = label === 'Entrance' ? 'opening hymn' : label.toLowerCase() + ' hymn';
+            button.id = `${id}PickerButton`;
+            button.type = 'button';
+            button.setAttribute('aria-label', `Suggestions and history for the ${positionName}`);
+            button.setAttribute('aria-controls', 'hymnPicker');
+            button.setAttribute('aria-expanded', 'false');
+            field.parentElement.append(button);
+            const choice = { label, field, button };
+            pickerButtons.push(choice);
+            button.addEventListener('click', () => {
+                if (saving) return;
+                const wasOpen = active === choice;
+                closePicker();
+                if (!wasOpen) {
+                    active = choice;
+                    field.parentElement.append(picker);
+                    button.setAttribute('aria-expanded', 'true');
+                    picker.hidden = false;
+                    render();
+                }
+            });
         }
-        if (Object.hasOwn(fields, previous)) position.value = previous;
+    }
+    function updateFields() {
+        closePicker();
+        panel.hidden = !Object.keys(targetFields(typeInput.value)).length;
         render();
         updateSave();
     }
@@ -157,7 +193,6 @@ if (panel) {
         forget(); popup = null; changed.clear(); updateSave();
         status.textContent = 'Disconnected. Your hymn history has been cleared from this page.';
     });
-    position.addEventListener('change', render);
     service.addEventListener('change', updateSave);
     for (const [label, id] of Object.entries(targetFields('eucharist'))) {
         document.getElementById(id).addEventListener('input', () => { changed.add(label); updateSave(); });
